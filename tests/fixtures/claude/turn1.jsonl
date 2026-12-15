@@ -1,0 +1,4 @@
+{"type": "system", "subtype": "init", "session_id": "816583b8-243b-48be-8ed5-6bf4cccebac9", "cwd": "/work", "claude_code_version": "2.1.347", "permissionMode": "default"}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_01G8Gd4y8h3xoyhvZjdkKciF", "name": "StructuredOutput", "input": {"status": "done"}, "caller": {"type": "direct"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_01G8Gd4y8h3xoyhvZjdkKciF", "type": "tool_result", "content": "Structured output provided successfully"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "session_id": "816583b8-243b-48be-8ed5-6bf4cccebac9", "result": "{\"status\":\"done\"}", "structured_output": {"status": "done"}, "num_turns": 2, "total_cost_usd": 0.089554, "terminal_reason": "completed"}

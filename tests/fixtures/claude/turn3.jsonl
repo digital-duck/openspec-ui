@@ -1,0 +1,6 @@
+{"type": "system", "subtype": "init", "session_id": "fb86b53a-8751-4c67-9dba-49978112e61e", "cwd": "/work", "claude_code_version": "2.1.347", "permissionMode": "acceptEdits"}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_01NGZq7VVuJbUf5SN2Lgnuq4", "name": "Write", "input": {"file_path": "/work/hello.txt", "content": "hey, what's up!\n"}, "caller": {"type": "direct"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_01NGZq7VVuJbUf5SN2Lgnuq4", "type": "tool_result", "content": "The file /work/hello.txt has been updated successfully. (file state is current in your context \u2014 no need to Read it back)"}]}}
+{"type": "assistant", "message": {"content": [{"type": "tool_use", "id": "toolu_01Dt7uBZKyyYQ9XpEUG2d86F", "name": "StructuredOutput", "input": {"status": "done"}, "caller": {"type": "direct"}}]}}
+{"type": "user", "message": {"role": "user", "content": [{"tool_use_id": "toolu_01Dt7uBZKyyYQ9XpEUG2d86F", "type": "tool_result", "content": "Structured output provided successfully"}]}}
+{"type": "result", "subtype": "success", "is_error": false, "session_id": "fb86b53a-8751-4c67-9dba-49978112e61e", "result": "{\"status\":\"done\"}", "structured_output": {"status": "done"}, "num_turns": 3, "total_cost_usd": 0.06949169999999999, "terminal_reason": "completed"}
