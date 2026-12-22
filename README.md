@@ -15,8 +15,6 @@ git clone <this-repo> openspec-ui
 cd openspec-ui
 python3 -m venv .venv
 source .venv/bin/activate
-# until zinet 0.4.0 is on PyPI, get it from git first
-pip install git+https://github.com/digital-duck/zinet
 pip install -e '.[dev]'     # '.[ui]' if you only need the console
 pytest
 ```
