@@ -76,3 +76,19 @@ class ApiClient:
 
     def evidence(self, run_id: str) -> list[dict]:
         return self._call("GET", f"/runs/{run_id}/evidence")
+
+    # roadmaps
+    def roadmap_repos(self) -> list[dict]:
+        return self._call("GET", "/roadmap/repos")
+
+    def roadmap(self, repo: str) -> dict:
+        return self._call("GET", "/roadmap", params={"repo": repo})
+
+    def roadmap_document(self, repo: str, kind: str, name: str) -> dict:
+        return self._call("GET", "/roadmap/document", params={"repo": repo, "kind": kind, "name": name})
+
+    def refresh_roadmap(self, repo: str) -> dict:
+        return self._call("POST", "/roadmap/refresh", json={"repo": repo})
+
+    def snapshot_roadmap(self, repo: str, name: str) -> dict:
+        return self._call("POST", "/roadmap/snapshot", json={"repo": repo, "name": name})

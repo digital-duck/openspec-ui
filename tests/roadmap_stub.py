@@ -1,0 +1,74 @@
+"""Stand-ins for the `graph-store` and `openspec` commands, built on zinet, for the roadmap tests."""
+import json
+import os
+import sys
+from pathlib import Path
+
+GRAPH_STORE = '''#!{python}
+import re, sys
+from datetime import date
+from pathlib import Path
+from zinet.openspec.roadmap import roadmap_text
+
+base = Path({base!r})
+(base / "calls.log").open("a").write(" ".join(sys.argv[1:]) + "\\n")
+opts = dict(a.split("=", 1) if "=" in a else (a, "") for a in sys.argv[2:])
+repo = opts["--repo"]
+root = base / repo if not repo.startswith("/") else Path(repo)
+if not (root / "openspec").is_dir():
+    sys.exit("Error: no OpenSpec root for " + repr(repo))
+target = root / "openspec" / "roadmap.graph.yaml"
+if "--print-path" in opts:
+    print(target); sys.exit(0)
+name = opts.get("--snapshot")
+if name is not None:
+    if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", name):
+        sys.exit("Error: snapshot name " + repr(name) + " must be kebab-case")
+    copy = root / "openspec" / "roadmaps" / (date.today().isoformat() + "-" + name + ".graph.yaml")
+    if copy.exists():
+        sys.exit("Error: snapshot " + str(copy) + " already exists")
+try:
+    text, _ = roadmap_text(root)
+except ValueError as e:
+    sys.exit("Error: " + str(e))
+target.write_text(text)
+print("wrote " + str(target))
+if name is not None:
+    copy.parent.mkdir(exist_ok=True); copy.write_text(text); print("snapshot " + str(copy))
+'''
+
+OPENSPEC = '''#!{python}
+import json
+print(json.dumps({{"stores": [{{"id": "demo", "root": {root!r}}}]}}))
+'''
+
+
+def script(path: Path, text: str) -> str:
+    path.write_text(text)
+    path.chmod(0o755)
+    return str(path)
+
+
+def graph_store(base: Path) -> str:
+    return script(base / "graph-store-stub", GRAPH_STORE.replace("{python}", sys.executable).replace("{base!r}", repr(str(base))))
+
+
+def make_store(base: Path, name: str = "demo") -> Path:
+    """A root with one change complete but not archived."""
+    change = base / name / "openspec" / "changes" / "add-x"
+    change.mkdir(parents=True)
+    (change / "tasks.md").write_text("- [x] one\n")
+    (change / "specs" / "greeting").mkdir(parents=True)
+    (change / "specs" / "greeting" / "spec.md").write_text("## ADDED Requirements\n")
+    return base / name
+
+
+PLAN = """
+milestones:
+  - id: mvp-1
+    goal: Say hello
+    must: [{change: add-x, size: S}]
+  - id: mvp-2
+    must: [{change: add-y, size: M}]
+    optional: [add-z]
+"""

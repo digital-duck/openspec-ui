@@ -1,0 +1,196 @@
+"""Roadmap routes: the engine runs `graph-store` (stubbed) and returns zinet's view of the file."""
+from dataclasses import replace
+from datetime import date
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import SQLModel
+
+import roadmap_stub as stub
+from helpers import happy_runner, make_target_repo, settings_for
+from openspec_ui.api import create_app
+from openspec_ui.config import load_settings
+from openspec_ui.db.repository import SqlRepository
+from openspec_ui.db.session import make_engine
+from openspec_ui.engine import Engine
+from openspec_ui.roadmap import RoadmapError, RoadmapTool
+
+
+def make_client(tmp_path, binary):
+    settings = replace(settings_for(tmp_path, make_target_repo(tmp_path)), graph_store_binary=binary)
+    db = make_engine(settings)
+    SQLModel.metadata.create_all(db)
+    return TestClient(create_app(Engine(SqlRepository(db), settings, happy_runner)))
+
+
+@pytest.fixture
+def base(tmp_path):
+    folder = tmp_path / "stores"
+    folder.mkdir()
+    stub.make_store(folder)
+    return folder
+
+
+@pytest.fixture
+def client(tmp_path, base):
+    return make_client(tmp_path, stub.graph_store(base))
+
+
+def target(base):
+    return base / "demo" / "openspec" / "roadmap.graph.yaml"
+
+
+# --- the command wrapper
+
+def test_binary_setting():
+    assert load_settings({}).graph_store_binary == "graph-store"
+    assert load_settings({"OPENSPEC_UI_GRAPH_STORE": "/x/graph-store"}).graph_store_binary == "/x/graph-store"
+
+
+def test_missing_command_is_explained(tmp_path):
+    with pytest.raises(RoadmapError, match="not found.*graph-store"):
+        RoadmapTool(str(tmp_path / "nope")).read("demo")
+
+
+def test_command_without_roadmap_is_explained(tmp_path):
+    old = stub.script(tmp_path / "old", "#!/bin/sh\necho \"Error: No such command 'roadmap'.\" >&2\nexit 2\n")
+    with pytest.raises(RoadmapError, match="too old"):
+        RoadmapTool(old).read("demo")
+
+
+def test_a_hung_command_times_out(tmp_path):
+    slow = stub.script(tmp_path / "slow", "#!/bin/sh\nexec sleep 5\n")
+    with pytest.raises(RoadmapError, match="did not finish"):
+        RoadmapTool(slow, timeout=0.2).read("demo")
+
+
+# --- routes
+
+def test_repos_lists_stores_and_the_target_repo_as_default(tmp_path, client, base, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub.script(bin_dir / "openspec", stub.OPENSPEC.format(python="/usr/bin/env python3", root=str(base / "demo")))
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    repos = client.get("/roadmap/repos").json()
+    assert [(r["value"], r["default"]) for r in repos] == [("demo", False), (str((tmp_path / "target").resolve()), True)]
+
+
+def test_reading_before_generation_writes_nothing(client, base):
+    before = sorted(base.rglob("openspec/**/*"))
+    body = client.get("/roadmap", params={"repo": "demo"}).json()
+    assert body["generated"] is False and body["roadmap"] is None and body["modified_at"] is None
+    assert sorted(base.rglob("openspec/**/*")) == before
+
+
+def test_refresh_generates_and_regenerates(client, base):
+    body = client.post("/roadmap/refresh", json={"repo": "demo"}).json()
+    assert body["generated"] and body["modified_at"] and body["path"] == str(target(base))
+    assert [u["change"] for u in body["roadmap"]["unassigned"]] == ["add-x"]
+    (base / "demo" / "openspec" / "milestones.yaml").write_text(stub.PLAN)
+    again = client.post("/roadmap/refresh", json={"repo": "demo"}).json()
+    assert [m["id"] for m in again["roadmap"]["milestones"]] == ["mvp-1", "mvp-2"]
+    assert client.get("/roadmap", params={"repo": "demo"}).json() == again
+
+
+def test_failures_give_the_reason_and_keep_the_file(tmp_path, client, base):
+    assert client.post("/roadmap/refresh", json={"repo": "nope"}).status_code == 422
+    client.post("/roadmap/refresh", json={"repo": "demo"})
+    old = target(base).read_bytes()
+    (base / "demo" / "openspec" / "milestones.yaml").write_text("milestones: [{id: a}, {id: a}]\n")
+    r = client.post("/roadmap/refresh", json={"repo": "demo"})
+    assert r.status_code == 422 and "repeated milestone id" in r.json()["detail"]
+    assert target(base).read_bytes() == old
+
+
+def test_a_file_that_is_not_a_roadmap_is_reported(client, base):
+    target(base).write_text("primitives:\n  - id: a\n")
+    r = client.get("/roadmap", params={"repo": "demo"})
+    assert r.status_code == 422 and "not a roadmap" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("repo", ["", "  ", "--help", "-x"])
+def test_a_repo_that_looks_like_an_option_is_refused(client, base, repo):
+    for r in (client.get("/roadmap", params={"repo": repo}), client.post("/roadmap/refresh", json={"repo": repo}),
+              client.post("/roadmap/snapshot", json={"repo": repo, "name": "a"})):
+        assert r.status_code == 422
+    assert not (base / "calls.log").exists()
+
+
+def test_snapshot_saves_and_returns_the_refreshed_roadmap(client, base):
+    body = client.post("/roadmap/snapshot", json={"repo": "demo", "name": "mvp-1"}).json()
+    copy = base / "demo" / "openspec" / "roadmaps" / f"{date.today().isoformat()}-mvp-1.graph.yaml"
+    assert body["snapshot"] == str(copy) and copy.is_file() and body["generated"]
+
+
+@pytest.mark.parametrize("name, reason", [("", "Enter a snapshot name"), ("Bad Name", "kebab-case"), ("-x", "kebab-case")])
+def test_a_refused_name_gives_the_reason(client, base, name, reason):
+    r = client.post("/roadmap/snapshot", json={"repo": "demo", "name": name})
+    assert r.status_code == 422 and reason in r.json()["detail"]
+    assert not (base / "demo" / "openspec" / "roadmaps").exists()
+
+
+def test_an_existing_snapshot_is_reported_and_unchanged(client, base):
+    first = client.post("/roadmap/snapshot", json={"repo": "demo", "name": "a"}).json()["snapshot"]
+    old = open(first, "rb").read()
+    r = client.post("/roadmap/snapshot", json={"repo": "demo", "name": "a"})
+    assert r.status_code == 422 and "already exists" in r.json()["detail"] and open(first, "rb").read() == old
+
+
+# --- documents
+
+def document(client, kind, name):
+    return client.get("/roadmap/document", params={"repo": "demo", "kind": kind, "name": name})
+
+
+def add_documents(base):
+    openspec = base / "demo" / "openspec"
+    (openspec / "changes" / "add-x" / "proposal.md").write_text("# Why\n")
+    (openspec / "specs" / "audit").mkdir(parents=True)
+    (openspec / "specs" / "audit" / "spec.md").write_text("# audit\n")
+
+
+def test_the_view_lists_every_change(client, base):
+    (base / "demo" / "openspec" / "milestones.yaml").write_text(stub.PLAN)
+    changes = client.post("/roadmap/refresh", json={"repo": "demo"}).json()["roadmap"]["changes"]
+    assert [(c["change"], c["state"], c["milestone"]) for c in changes] == [
+        ("add-x", "complete", "mvp-1"), ("add-y", "planned", "mvp-2"), ("add-z", "planned", "mvp-2")]
+
+
+def test_change_and_spec_documents(client, base):
+    add_documents(base)
+    client.post("/roadmap/refresh", json={"repo": "demo"})
+    change = document(client, "change", "add-x").json()["documents"]
+    assert [(d["label"], d["text"]) for d in change] == [
+        ("proposal", "# Why\n"), ("tasks", "- [x] one\n"), ("specs/greeting", "## ADDED Requirements\n")]
+    published = document(client, "spec", "audit").json()["documents"]
+    assert [(d["label"], d["text"]) for d in published] == [("spec", "# audit\n")]
+    draft = document(client, "spec", "greeting").json()["documents"]
+    assert [d["label"] for d in draft] == ["delta from add-x"]
+
+
+def test_a_moved_document_is_marked_and_nothing_is_written(client, base):
+    add_documents(base)
+    client.post("/roadmap/refresh", json={"repo": "demo"})
+    before = target(base).read_bytes()
+    (base / "demo" / "openspec" / "changes" / "add-x" / "proposal.md").unlink()
+    first = document(client, "change", "add-x").json()["documents"][0]
+    assert first["label"] == "proposal" and first["text"] is None
+    assert target(base).read_bytes() == before
+
+
+def test_unknown_names_and_no_roadmap(client, base):
+    assert document(client, "change", "add-x").status_code == 422  # not generated
+    client.post("/roadmap/refresh", json={"repo": "demo"})
+    assert document(client, "change", "nope").status_code == 422
+    assert document(client, "milestone", "add-x").status_code == 422
+
+
+@pytest.mark.parametrize("path", ["../../secret.md", "/etc/hostname", "config.yaml"])
+def test_only_markdown_inside_openspec_is_served(client, base, path):
+    (base / "secret.md").write_text("LEAKED-CONTENT")
+    (base / "demo" / "openspec" / "config.yaml").write_text("LEAKED-CONTENT")
+    target(base).write_text(
+        f'primitives:\n  - id: "doc:a/proposal"\n    meta: {{path: "{path}"}}\n'
+        'concepts:\n  - id: "change:a"\n    deps: ["doc:a/proposal"]\n    meta: {kind: change, state: active}\n')
+    r = document(client, "change", "a")
+    assert r.status_code == 422 and "LEAKED-CONTENT" not in r.text

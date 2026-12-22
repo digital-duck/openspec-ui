@@ -17,6 +17,7 @@ from .db.models import Decision, Run
 from .engine import Engine, GateError
 from .openspec_cli import OpenSpecError
 from .review import artifacts_for, diff_for, evidence_out
+from .roadmap import RoadmapError, RoadmapTool
 from .runner.worktree import GitError
 from .trace import render_trace
 
@@ -36,6 +37,15 @@ class DecisionIn(BaseModel):
 class AnswerIn(BaseModel):
     answer: str
     user_id: Optional[str] = None
+
+
+class RepoIn(BaseModel):
+    repo: str
+
+
+class SnapshotIn(BaseModel):
+    repo: str
+    name: str
 
 
 def run_out(r: Run) -> dict[str, Any]:
@@ -58,6 +68,7 @@ def decision_out(d: Decision) -> dict[str, Any]:
 def create_app(engine: Engine) -> FastAPI:
     app = FastAPI(title="openspec-ui engine", version="0.1.0")
     tasks: dict[uuid.UUID, asyncio.Task] = {}
+    roadmaps = RoadmapTool(engine.settings.graph_store_binary)
 
     def _run(run_id: str) -> Run:
         try:
@@ -70,6 +81,7 @@ def create_app(engine: Engine) -> FastAPI:
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    @app.exception_handler(RoadmapError)
     @app.exception_handler(OpenSpecError)
     @app.exception_handler(GitError)
     async def _env_error(_, exc: Exception):
@@ -166,5 +178,26 @@ def create_app(engine: Engine) -> FastAPI:
         r = _run(run_id)
         rep = reindex_change(engine.repo, Path(r.worktree_path) / "openspec" / "changes" / r.change_name)
         return rep.__dict__
+
+    # roadmaps: reading never writes; only refresh and snapshot run a generating command
+    @app.get("/roadmap/repos")
+    def roadmap_repos():
+        return roadmaps.repos(engine.settings.target_repo)
+
+    @app.get("/roadmap")
+    def roadmap(repo: str):
+        return roadmaps.read(repo)
+
+    @app.get("/roadmap/document")
+    def roadmap_document(repo: str, kind: str, name: str):
+        return roadmaps.documents(repo, kind, name)
+
+    @app.post("/roadmap/refresh")
+    def refresh_roadmap(body: RepoIn):
+        return roadmaps.refresh(body.repo)
+
+    @app.post("/roadmap/snapshot", status_code=201)
+    def snapshot_roadmap(body: SnapshotIn):
+        return roadmaps.snapshot(body.repo, body.name)
 
     return app

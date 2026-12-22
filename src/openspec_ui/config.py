@@ -23,6 +23,8 @@ class Settings:
     worktree_dir: Path = Path("~/.local/share/openspec-ui/worktrees")
     # Command run after apply to produce test evidence (e.g. "pytest" or "npm test").
     test_command: str = "pytest"
+    # The command that writes roadmaps (graph-store); used by the Roadmap page.
+    graph_store_binary: str = "graph-store"
     # v1 is single-user and local: bind to loopback only.
     bind_host: str = "127.0.0.1"
     bind_port: int = 8000
@@ -49,6 +51,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         target_repo=Path(get("TARGET_REPO", str(defaults.target_repo))),
         worktree_dir=Path(get("WORKTREE_DIR", str(defaults.worktree_dir))).expanduser(),
         test_command=get("TEST_COMMAND", defaults.test_command),
+        graph_store_binary=get("GRAPH_STORE", defaults.graph_store_binary),
         bind_host=host,
         bind_port=port,
         user_id=get("USER_ID", defaults.user_id),
