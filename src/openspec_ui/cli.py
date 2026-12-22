@@ -20,7 +20,7 @@ def _parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     sv = sub.add_parser("serve", help="start the HTTP API on the configured loopback address")
     sv.add_argument("--demo", action="store_true", help="use a scripted demo agent instead of Claude Code (no API calls)")
-    u = sub.add_parser("ui", help="start the Streamlit review console (engine must be running)")
+    u = sub.add_parser("ui", help="start the Streamlit pages (engine must be running)")
     u.add_argument("--port", type=int, default=8501)
     sub.add_parser("runs", help="list runs")
     n = sub.add_parser("new", help="start a run for a change"); n.add_argument("change"); n.add_argument("--intent", default=None)
@@ -69,13 +69,15 @@ def main(argv: Optional[Sequence[str]] = None, engine_factory: Optional[Callable
         from .wiring import build_engine
 
         if args.demo:
-            from .demo import DemoRunner
+            from .demo import DemoRunner, demo_chat
             runner = DemoRunner()
             engine = build_engine(runner_factory=lambda: runner)
+            chat = demo_chat(engine)
         else:
             engine = (engine_factory or build_engine)()
+            chat = None
         s = engine.settings
-        uvicorn.run(create_app(engine), host=s.bind_host, port=s.bind_port)
+        uvicorn.run(create_app(engine, chat), host=s.bind_host, port=s.bind_port)
         return 0
 
     from .wiring import build_engine

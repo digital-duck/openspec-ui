@@ -1,0 +1,338 @@
+"""The Console's chat: one conversation and one running turn per repo, permission requests waiting for the user, and the log.
+
+The engine owns the turns; a page only polls. Pending requests and "allow for this session" live in memory, so a restart
+denies them. The log is passive: failing to store something warns the user and stops nothing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import subprocess
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Optional
+
+from .agent.base import QUESTION_TOOL, ChatRunner, Reply, RunnerUnavailable, TurnRequest, agent_env
+from .config import Settings
+from .db.models import ChatEvent, ChatSession, ChatTurn, utcnow
+from .phase import applied, phase
+from .roadmap import RoadmapError, RoadmapTool
+from .runner.events import EventKind
+
+log = logging.getLogger(__name__)
+NOT_SAVED = "Part of this conversation could not be saved to the log."
+
+
+class ChatError(RuntimeError):
+    """The request cannot be done; the message is safe to show."""
+
+
+class ChatBusy(ChatError):
+    pass
+
+
+def make_runner(settings: Settings) -> ChatRunner:
+    if settings.runner == "cli":
+        from .agent.cli_runner import CliRunner
+
+        return CliRunner()
+    if settings.runner == "sdk":
+        from .agent.sdk_runner import SdkRunner
+
+        return SdkRunner()
+    raise RunnerUnavailable(f"OPENSPEC_UI_RUNNER is {settings.runner!r}; set it to 'cli' or 'sdk'.")
+
+
+def sign_in_problem(binary: str = "claude") -> Optional[str]:
+    """Why no turn can run on the user's sign-in, or None."""
+    try:
+        done = subprocess.run([binary, "auth", "status"], capture_output=True, text=True, timeout=30, env=agent_env())
+        signed_in = json.loads(done.stdout)["loggedIn"]
+    except FileNotFoundError:
+        return f"`{binary}` is not on the engine's PATH."
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as e:
+        return f"cannot check the Claude Code sign-in: {e}"
+    return None if signed_in else "Claude Code is not signed in. Run `claude` in a terminal and sign in with /login."
+
+
+def _allow_key(tool: str, inp: dict[str, Any]) -> str:
+    """"Allow for this session" covers the same tool with the same command or file."""
+    what = inp.get("command") or inp.get("file_path") or json.dumps(inp, sort_keys=True)
+    return f"{tool}\n{what}"
+
+
+@dataclass
+class _Pending:
+    item: dict[str, Any]
+    future: asyncio.Future
+
+
+@dataclass
+class _Live:
+    """What is known about a repo only while the engine runs."""
+
+    session: Optional[ChatSession] = None
+    loaded: bool = False
+    seq: int = -1
+    running: bool = False
+    runner: Optional[ChatRunner] = None
+    task: Optional[asyncio.Task] = None
+    pending: dict[str, _Pending] = field(default_factory=dict)
+    allowed: set[str] = field(default_factory=set)
+    unsaved: list[ChatEvent] = field(default_factory=list)
+    warning: Optional[str] = None
+
+
+class ChatService:
+    def __init__(self, repository, settings: Settings, roadmaps: RoadmapTool,
+                 runner_factory: Optional[Callable[[], ChatRunner]] = None,
+                 sign_in: Callable[[], Optional[str]] = sign_in_problem) -> None:
+        self.repo, self.settings, self.roadmaps = repository, settings, roadmaps
+        self._factory = runner_factory or (lambda: make_runner(settings))
+        self._sign_in = sign_in
+        self._repos: dict[str, _Live] = {}
+
+    # --- the log
+
+    def _live(self, repo: str) -> _Live:
+        live = self._repos.setdefault(repo, _Live())
+        if not live.loaded:
+            try:
+                live.session = self.repo.open_chat(self.settings.workspace_id, repo)
+                live.seq = self.repo.last_chat_seq(live.session.id) if live.session else -1
+                live.loaded = True
+            except Exception:
+                log.exception("cannot read the chat log")
+                live.warning = "The log could not be read."
+        return live
+
+    def _record(self, repo: str, live: _Live, kind: str, payload: dict[str, Any]) -> None:
+        live.seq += 1
+        event = ChatEvent(session_id=live.session.id, user_id=self.settings.user_id, workspace_id=self.settings.workspace_id,
+                          repo=repo, seq=live.seq, kind=kind, payload=payload, created_at=utcnow())
+        try:
+            self.repo.add_chat_event(event)
+        except Exception:
+            log.exception("cannot store a chat event")
+            live.unsaved.append(event)
+            live.warning = NOT_SAVED
+
+    def _events(self, live: _Live, after: int) -> list[ChatEvent]:
+        stored = []
+        try:
+            stored = list(self.repo.chat_events(live.session.id, after))
+        except Exception:
+            log.exception("cannot read the chat log")
+        extra = [e for e in live.unsaved if e.session_id == live.session.id and e.seq > after]
+        return sorted([*stored, *extra], key=lambda e: e.seq)
+
+    def _messages(self, repo: str, live: _Live) -> list[tuple[str, Optional[str]]]:
+        sent = []
+        try:
+            sent = self.repo.repo_chat_messages(self.settings.workspace_id, repo)
+        except Exception:
+            log.exception("cannot read the chat log")
+        sent += [e.payload for e in live.unsaved if e.kind == "user"]
+        return [(p.get("text", ""), p.get("change")) for p in sent]
+
+    def _phase(self, repo: str, live: _Live, store: dict[str, Any], change: Optional[str]) -> str:
+        return phase(Path(store["store"]), change, bool(change) and applied(change, self._messages(repo, live)))
+
+    # --- what a page asks
+
+    async def view(self, repo: str, change: Optional[str] = None, after: int = -1) -> dict[str, Any]:
+        store = await asyncio.to_thread(self.roadmaps.store, repo)
+        live = self._live(repo)
+        events = self._events(live, after) if live.session else []
+        return {
+            "repo": repo, "path": store["path"], "missing": store["missing"], "running": live.running,
+            "warning": live.warning, "change": change, "phase": self._phase(repo, live, store, change),
+            "session": str(live.session.id) if live.session else None,
+            "pending": [p.item for p in live.pending.values()],
+            "events": [{"seq": e.seq, "kind": e.kind, "data": e.payload, "at": e.created_at.isoformat()} for e in events],
+        }
+
+    async def send(self, repo: str, message: str, change: Optional[str] = None) -> dict[str, Any]:
+        message = message.strip()
+        if not message:
+            raise ChatError("Enter a message")
+        store = await asyncio.to_thread(self.roadmaps.store, repo)
+        if not store["path"] or store["missing"]:
+            raise ChatError(f"No code folder is known for {repo!r}. Run `graph-store register <folder>`.")
+        live = self._live(repo)
+        if live.running:
+            raise ChatBusy("A turn is already running for this repo")
+        live.running = True  # taken before anything is awaited
+        try:
+            runner = self._factory()
+            problem = await asyncio.to_thread(self._sign_in)
+            if problem:
+                raise ChatError(problem)
+            if live.session is None:
+                live.session = ChatSession(user_id=self.settings.user_id, workspace_id=self.settings.workspace_id, repo=repo)
+                live.seq, live.loaded = -1, True
+                try:
+                    self.repo.add_chat(live.session)
+                except Exception:
+                    log.exception("cannot store the conversation")
+                    live.warning = NOT_SAVED
+            current = self._phase(repo, live, store, change)
+            if change and message.split()[0] == "/openspec-apply-change":
+                current = self._phase_after_apply(repo, live, store, change, message)
+            self._record(repo, live, "user", {"text": message, "change": change, "phase": current})
+            code, root = Path(store["path"]).resolve(), Path(store["store"]).resolve()
+            selected = f"the selected change is `{change}`" if change else "no change is selected"
+            request = TurnRequest(cwd=code, prompt=f"{message}\n\n[Console: {selected}; phase {current}]",
+                                  session_id=live.session.agent_session_id,
+                                  add_dirs=() if root.is_relative_to(code) else (root,))
+            live.runner = runner
+            live.task = asyncio.create_task(self._drive(repo, live, runner, request, change, current))
+        except BaseException:
+            live.running = False
+            raise
+        return {"started": True}
+
+    def _phase_after_apply(self, repo, live, store, change, message) -> str:
+        sent = [*self._messages(repo, live), (message, change)]
+        return phase(Path(store["store"]), change, applied(change, sent))
+
+    async def _drive(self, repo: str, live: _Live, runner: ChatRunner, request: TurnRequest,
+                     change: Optional[str], sent_phase: str) -> None:
+        started = time.monotonic()
+        result: dict[str, Any] = {}
+        try:
+            async for event in runner.run_turn(request, lambda tool, inp: self._ask(repo, live, tool, inp)):
+                if event.kind is EventKind.FINISHED:
+                    result = event.data
+                else:
+                    self._record(repo, live, event.kind.value, event.data)
+        except Exception as e:
+            log.exception("the agent turn failed")
+            self._record(repo, live, EventKind.ERROR.value, {"reason": f"{type(e).__name__}: {e}"})
+        finally:
+            try:
+                self._finish(repo, live, runner, result, change, sent_phase, int((time.monotonic() - started) * 1000))
+                await asyncio.to_thread(self.roadmaps.refresh, repo)  # so the page shows what the turn changed
+            except RoadmapError as e:
+                self._record(repo, live, "warning", {"reason": f"The documents view could not be refreshed: {e}"})
+            except Exception:
+                log.exception("cannot close the turn")
+            finally:
+                live.running, live.runner = False, None
+
+    def _finish(self, repo, live, runner, result, change, sent_phase, elapsed_ms) -> None:
+        self._release(repo, live, "the turn ended")
+        status = result.get("status", "error")
+        usage = result.get("usage") or {}
+        duration = result.get("duration_ms")
+        duration = elapsed_ms if duration is None else duration
+        if result.get("session_id"):
+            live.session.agent_session_id = result["session_id"]
+        self._record(repo, live, EventKind.FINISHED.value, {"status": status, "duration_ms": duration, "usage": result.get("usage")})
+        try:
+            self.repo.save_chat(live.session)
+            self.repo.add_chat_turn(ChatTurn(
+                session_id=live.session.id, user_id=self.settings.user_id, workspace_id=self.settings.workspace_id, repo=repo,
+                change_name=change, phase=sent_phase, runner=runner.name, status=status, duration_ms=duration,
+                input_tokens=usage.get("input"), output_tokens=usage.get("output"),
+                cache_read_tokens=usage.get("cache_read"), cache_write_tokens=usage.get("cache_write")))
+        except Exception:
+            log.exception("cannot store the turn")
+            live.warning = NOT_SAVED
+
+    # --- permission requests and questions
+
+    async def _ask(self, repo: str, live: _Live, tool: str, inp: dict[str, Any]) -> Reply:
+        question = tool == QUESTION_TOOL
+        if not question and _allow_key(tool, inp) in live.allowed:
+            self._record(repo, live, "permission_answer", {"tool": tool, "input": inp, "decision": "session"})
+            return Reply(True)
+        ask_id = uuid.uuid4().hex
+        item = ({"id": ask_id, "kind": "question", "questions": inp.get("questions") or []} if question
+                else {"id": ask_id, "kind": "permission", "tool": tool, "input": inp})
+        pending = live.pending[ask_id] = _Pending(item, asyncio.get_running_loop().create_future())
+        self._record(repo, live, "question" if question else "permission_request", item)
+        try:
+            answer = await pending.future
+        finally:
+            live.pending.pop(ask_id, None)
+        if question:
+            if answer is None:
+                return Reply(False, message="the user did not answer")
+            return Reply(True, updated_input={**inp, "answers": answer})
+        if answer == "session":
+            live.allowed.add(_allow_key(tool, inp))
+        return Reply(answer in ("once", "session"), message="the user denied this")
+
+    def answer(self, repo: str, ask_id: str, decision: Optional[str] = None,
+               answers: Optional[dict[str, str]] = None) -> dict[str, Any]:
+        live = self._repos.get(repo)
+        pending = live.pending.get(ask_id) if live else None
+        if pending is None or pending.future.done():
+            raise ChatError("Nothing is waiting for that answer any more")
+        item = pending.item
+        if item["kind"] == "question":
+            wanted = [q.get("question") for q in item["questions"]]
+            if not answers or any(not str(answers.get(q, "")).strip() for q in wanted):
+                raise ChatError("Answer every question")
+            self._record(repo, live, "answer", {"answers": answers})
+            pending.future.set_result(answers)
+        else:
+            if decision not in ("once", "session", "deny"):
+                raise ChatError("Choose once, session or deny")
+            self._record(repo, live, "permission_answer", {"tool": item["tool"], "input": item["input"], "decision": decision})
+            pending.future.set_result(decision)
+        live.pending.pop(ask_id, None)
+        return {"answered": True}
+
+    def _release(self, repo: str, live: _Live, why: str) -> None:
+        """Deny whatever is still waiting."""
+        for pending in list(live.pending.values()):
+            if pending.future.done():
+                continue
+            if pending.item["kind"] == "permission":
+                self._record(repo, live, "permission_answer",
+                             {"tool": pending.item["tool"], "input": pending.item["input"], "decision": "deny", "why": why})
+                pending.future.set_result("deny")
+            else:
+                pending.future.set_result(None)
+        live.pending.clear()
+
+    # --- ending things
+
+    async def stop(self, repo: str) -> dict[str, Any]:
+        live = self._repos.get(repo)
+        if not live or not live.running or live.runner is None:
+            return {"stopping": False}
+        runner = live.runner
+        stopping = asyncio.create_task(runner.cancel())  # marks it stopped before the waiting requests are released
+        await asyncio.sleep(0)
+        self._release(repo, live, "the turn was stopped")
+        await stopping
+        return {"stopping": True}
+
+    def new_conversation(self, repo: str) -> dict[str, Any]:
+        live = self._live(repo)
+        if live.running:
+            raise ChatBusy("Stop the running turn first")
+        if live.session:
+            live.session.closed = True
+            try:
+                self.repo.save_chat(live.session)
+            except Exception:
+                log.exception("cannot close the conversation")
+                raise ChatError("The log could not be written, so the old conversation stays open")
+        live.session, live.seq, live.warning = None, -1, None
+        live.allowed.clear()
+        return {"new": True}
+
+    async def shutdown(self) -> None:
+        for repo, live in list(self._repos.items()):
+            if live.running:
+                await self.stop(repo)
+                if live.task:
+                    await asyncio.wait([live.task], timeout=10)

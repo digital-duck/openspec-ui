@@ -16,6 +16,7 @@ class EventKind(str, Enum):
     FILE_EDIT = "file_edit"
     QUESTION = "question"
     ERROR = "error"
+    REFUSED = "refused"
     FINISHED = "finished"
 
 

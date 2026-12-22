@@ -11,10 +11,17 @@ from pathlib import Path
 from zinet.openspec.roadmap import roadmap_text
 
 base = Path({base!r})
+if sys.argv[1] == "locations":  # registered: `demo` with code in <base>/code, and `nocode` without
+    import json
+    code = base / "code"
+    print(json.dumps({"stores": [
+        {"id": "demo", "store": str(base / "demo"), "path": str(code), "missing": not code.is_dir(), "url": None},
+        {"id": "nocode", "store": str(base / "nocode"), "path": None, "missing": False, "url": None}]}))
+    sys.exit(0)
 (base / "calls.log").open("a").write(" ".join(sys.argv[1:]) + "\\n")
 opts = dict(a.split("=", 1) if "=" in a else (a, "") for a in sys.argv[2:])
 repo = opts["--repo"]
-root = base / repo if not repo.startswith("/") else Path(repo)
+root = base / repo
 if not (root / "openspec").is_dir():
     sys.exit("Error: no OpenSpec root for " + repr(repo))
 target = root / "openspec" / "roadmap.graph.yaml"
@@ -37,12 +44,6 @@ if name is not None:
     copy.parent.mkdir(exist_ok=True); copy.write_text(text); print("snapshot " + str(copy))
 '''
 
-OPENSPEC = '''#!{python}
-import json
-print(json.dumps({{"stores": [{{"id": "demo", "root": {root!r}}}]}}))
-'''
-
-
 def script(path: Path, text: str) -> str:
     path.write_text(text)
     path.chmod(0o755)
@@ -54,7 +55,8 @@ def graph_store(base: Path) -> str:
 
 
 def make_store(base: Path, name: str = "demo") -> Path:
-    """A root with one change complete but not archived."""
+    """A root with one change complete but not archived, and the folder its code is in."""
+    (base / "code").mkdir(exist_ok=True)
     change = base / name / "openspec" / "changes" / "add-x"
     change.mkdir(parents=True)
     (change / "tasks.md").write_text("- [x] one\n")

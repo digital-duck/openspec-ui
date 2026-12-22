@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import subprocess
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -16,7 +17,8 @@ from typing import Any
 from zinet import load_graph
 from zinet.openspec.roadmap import load_roadmap
 
-REQUIRES = "the Roadmap page needs `graph-store` with the `roadmap` command (set OPENSPEC_UI_GRAPH_STORE to its path)"
+REQUIRES = "the Console needs a current `graph-store` with `roadmap` and `locations` (set OPENSPEC_UI_GRAPH_STORE to its path)"
+CACHE_SECONDS = 3.0  # one page view asks for the registered repos several times
 
 
 class RoadmapError(RuntimeError):
@@ -42,8 +44,9 @@ def _markdown(base: Path, relative: str) -> str | None:
 
 
 class RoadmapTool:
-    def __init__(self, binary: str = "graph-store", openspec: str = "openspec", timeout: float = 60.0) -> None:
-        self.binary, self.openspec, self.timeout = binary, openspec, timeout
+    def __init__(self, binary: str = "graph-store", timeout: float = 60.0) -> None:
+        self.binary, self.timeout = binary, timeout
+        self._stores: tuple[float, list[dict[str, Any]]] | None = None
 
     def _exec(self, argv: list[str]) -> str:
         try:
@@ -61,21 +64,40 @@ class RoadmapTool:
             raise RoadmapError(message)
         return done.stdout
 
+    def stores(self) -> list[dict[str, Any]]:
+        """The registered stores with where their code is: [{id, store, path, missing, url}]."""
+        if self._stores and time.monotonic() - self._stores[0] < CACHE_SECONDS:
+            return self._stores[1]
+        try:
+            found = [{"id": s["id"], "store": s["store"], "path": s["path"], "missing": s["missing"], "url": s["url"]}
+                     for s in json.loads(self._exec([self.binary, "locations", "--json"]))["stores"]]
+        except (ValueError, KeyError, TypeError) as e:
+            raise RoadmapError(f"unexpected `graph-store locations` output: {e}") from None
+        self._stores = (time.monotonic(), found)
+        return found
+
+    def store(self, repo: str) -> dict[str, Any]:
+        """The registered store of that name. Anything else, a path included, is refused."""
+        for store in self.stores():
+            if store["id"] == repo:
+                return store
+        raise RoadmapError(f"{repo!r} is not a registered repo; register it with `graph-store register <folder>`")
+
     def _graph_store(self, repo: str, *args: str) -> str:
-        if not repo.strip() or repo.startswith("-"):
+        self.store(repo)
+        if repo.startswith("-"):
             raise RoadmapError(f"not a repo: {repo!r}")
         # `--repo=value` keeps a value from ever being read as another option
         return self._exec([self.binary, "roadmap", f"--repo={repo}", *args])
 
     def repos(self, target_repo: Path) -> list[dict[str, Any]]:
-        """The registered stores, then the configured target repo (the default)."""
-        try:
-            stores = json.loads(self._exec([self.openspec, "store", "list", "--json"]))["stores"]
-            found = [{"value": s["id"], "label": s["id"], "default": False} for s in stores]
-        except (ValueError, KeyError, TypeError) as e:
-            raise RoadmapError(f"unexpected `openspec store list` output: {e}") from None
-        target = Path(target_repo).resolve()
-        return [*found, {"value": str(target), "label": f"{target.name} (target repo)", "default": True}]
+        """The registered stores for the picker. The default is the one whose code is the target repo, else the first with code."""
+        stores = self.stores()
+        target = str(Path(target_repo).resolve())
+        default = next((s["id"] for s in stores if s["path"] == target),
+                       next((s["id"] for s in stores if s["path"] and not s["missing"]), None))
+        return [{"value": s["id"], "label": s["id"], "path": s["path"], "missing": s["missing"], "default": s["id"] == default}
+                for s in stores]
 
     def read(self, repo: str) -> dict[str, Any]:
         """The existing roadmap, or `generated: False`. Writes nothing."""

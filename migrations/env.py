@@ -4,6 +4,7 @@ from sqlmodel import SQLModel
 
 import openspec_ui.db.models  # noqa: F401  (register tables)
 from openspec_ui.config import load_settings
+from openspec_ui.db.session import ensure_folder
 
 target_metadata = SQLModel.metadata
 
@@ -20,6 +21,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
+    ensure_folder(_url())
     engine = create_engine(_url())
     with engine.connect() as connection:
         context.configure(connection=connection, target_metadata=target_metadata)

@@ -13,17 +13,25 @@ from pathlib import Path
 ENV_PREFIX = "OPENSPEC_UI_"
 
 
+def expand_database_url(url: str) -> str:
+    """`~` in a SQLite file URL means the home folder."""
+    head, tilde, rest = url.partition(":///~")
+    return f"{head}:///{Path('~').expanduser()}{rest}" if tilde else url
+
+
 @dataclass(frozen=True)
 class Settings:
     # Database URL; the only place the storage backend is chosen.
-    database_url: str = "sqlite:///./openspec-ui.db"
+    database_url: str = "sqlite:///~/openspec/openspec-ui.sqlite3"
     # Repository the agent works on (its openspec/ directory is canonical).
     target_repo: Path = Path(".")
     # Where per-run git worktrees live (outside the target repo, so it stays clean).
     worktree_dir: Path = Path("~/.local/share/openspec-ui/worktrees")
     # Command run after apply to produce test evidence (e.g. "pytest" or "npm test").
     test_command: str = "pytest"
-    # The command that writes roadmaps (graph-store); used by the Roadmap page.
+    # How the Console runs the agent: "cli" (`claude -p`) or "sdk" (the Claude Agent SDK).
+    runner: str = "cli"
+    # The command that lists repos and writes roadmaps (graph-store); used by the Console.
     graph_store_binary: str = "graph-store"
     # v1 is single-user and local: bind to loopback only.
     bind_host: str = "127.0.0.1"
@@ -47,7 +55,8 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     port = int(get("BIND_PORT", str(defaults.bind_port)))
     return Settings(
         api_url=get("API_URL", f"http://{host}:{port}"),
-        database_url=get("DATABASE_URL", defaults.database_url),
+        database_url=expand_database_url(get("DATABASE_URL", defaults.database_url)),
+        runner=get("RUNNER", defaults.runner).strip().lower(),
         target_repo=Path(get("TARGET_REPO", str(defaults.target_repo))),
         worktree_dir=Path(get("WORKTREE_DIR", str(defaults.worktree_dir))).expanduser(),
         test_command=get("TEST_COMMAND", defaults.test_command),

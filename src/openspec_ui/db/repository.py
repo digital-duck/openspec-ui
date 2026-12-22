@@ -11,7 +11,7 @@ from typing import Optional, Protocol, Sequence
 from sqlalchemy import func
 from sqlmodel import Session, select
 
-from .models import Decision, Event, Run, TestEvidence, utcnow
+from .models import ChatEvent, ChatSession, ChatTurn, Decision, Event, Run, TestEvidence, utcnow
 
 
 class Repository(Protocol):
@@ -109,4 +109,56 @@ class SqlRepository:
     def list_test_evidence(self, run_id: uuid.UUID) -> Sequence[TestEvidence]:
         with Session(self._engine) as s:
             stmt = select(TestEvidence).where(TestEvidence.run_id == run_id).order_by(TestEvidence.created_at)
+            return list(s.exec(stmt))
+
+    # --- the Console's passive log
+    def open_chat(self, workspace_id: str, repo: str) -> Optional[ChatSession]:
+        with Session(self._engine) as s:
+            stmt = (select(ChatSession)
+                    .where(ChatSession.workspace_id == workspace_id, ChatSession.repo == repo, ChatSession.closed == False)  # noqa: E712
+                    .order_by(ChatSession.created_at.desc()))
+            return s.exec(stmt).first()
+
+    def add_chat(self, session: ChatSession) -> ChatSession:
+        return self._add(session)
+
+    def save_chat(self, session: ChatSession) -> None:
+        session.updated_at = utcnow()
+        with Session(self._engine) as s:
+            s.merge(session)
+            s.commit()
+
+    def add_chat_event(self, event: ChatEvent) -> None:
+        with Session(self._engine) as s:
+            s.add(event)
+            s.commit()
+            s.refresh(event)
+            s.expunge(event)
+
+    def chat_events(self, session_id: uuid.UUID, after_seq: int = -1) -> Sequence[ChatEvent]:
+        with Session(self._engine) as s:
+            stmt = select(ChatEvent).where(ChatEvent.session_id == session_id, ChatEvent.seq > after_seq).order_by(ChatEvent.seq)
+            return list(s.exec(stmt))
+
+    def last_chat_seq(self, session_id: uuid.UUID) -> int:
+        with Session(self._engine) as s:
+            top = s.exec(select(func.max(ChatEvent.seq)).where(ChatEvent.session_id == session_id)).one()
+            return -1 if top is None else top
+
+    def repo_chat_messages(self, workspace_id: str, repo: str) -> list[dict]:
+        """What the user sent about a repo, in every conversation."""
+        with Session(self._engine) as s:
+            stmt = (select(ChatEvent)
+                    .where(ChatEvent.workspace_id == workspace_id, ChatEvent.repo == repo, ChatEvent.kind == "user")
+                    .order_by(ChatEvent.created_at))
+            return [e.payload for e in s.exec(stmt)]
+
+    def add_chat_turn(self, turn: ChatTurn) -> None:
+        with Session(self._engine) as s:
+            s.add(turn)
+            s.commit()
+
+    def chat_turns(self, workspace_id: str, repo: str) -> Sequence[ChatTurn]:
+        with Session(self._engine) as s:
+            stmt = select(ChatTurn).where(ChatTurn.workspace_id == workspace_id, ChatTurn.repo == repo).order_by(ChatTurn.created_at)
             return list(s.exec(stmt))

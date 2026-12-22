@@ -231,8 +231,10 @@ exports for project managers. Sharing this tool with others would need a check o
 ## 10. Build order
 
 1. `add-repo-location` (`graph-store`).
-2. `add-agent-console` (`ui`): verify the runners, then the chat. Calls your settings do not allow are refused.
-3. `add-console-actions` (`ui`): permission prompts, buttons, decisions, and last remove the review console.
+2. `add-agent-console` (`ui`): verify the runners, then the chat with permission prompts and agent questions.
+3. `add-console-actions` (`ui`): buttons, decisions, and last remove the review console.
+
+The prompts moved into step 2 after its spike: without them the agent's file writes and `openspec` commands are refused.
 
 Later, not yet planned: **reports and export** (how a repo was built with OpenSpec, linking to its `graph-store` folder) and
 analytics on time and tokens. **The report must show time and tokens spent**, per change and per phase. The log records each

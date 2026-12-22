@@ -92,3 +92,20 @@ class ApiClient:
 
     def snapshot_roadmap(self, repo: str, name: str) -> dict:
         return self._call("POST", "/roadmap/snapshot", json={"repo": repo, "name": name})
+
+    # the Console's chat
+    def chat(self, repo: str, change: Optional[str] = None) -> dict:
+        return self._call("GET", "/chat", params={"repo": repo} | ({"change": change} if change else {}))
+
+    def chat_send(self, repo: str, message: str, change: Optional[str] = None) -> dict:
+        return self._call("POST", "/chat/send", json={"repo": repo, "message": message, "change": change})
+
+    def chat_answer(self, repo: str, ask_id: str, decision: Optional[str] = None,
+                    answers: Optional[dict] = None) -> dict:
+        return self._call("POST", "/chat/answer", json={"repo": repo, "id": ask_id, "decision": decision, "answers": answers})
+
+    def chat_stop(self, repo: str) -> dict:
+        return self._call("POST", "/chat/stop", json={"repo": repo})
+
+    def chat_new(self, repo: str) -> dict:
+        return self._call("POST", "/chat/new", json={"repo": repo})

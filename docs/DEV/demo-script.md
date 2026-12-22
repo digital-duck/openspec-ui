@@ -15,7 +15,7 @@ Verified on 2026-12-15 with Claude Code 2.1.347 and OpenSpec 2.3.0. Commands bel
 ```bash
 cd openspec-ui && source .venv/bin/activate
 export OPENSPEC_UI_TARGET_REPO=/abs/path/to/target-repo
-export OPENSPEC_UI_DATABASE_URL=sqlite:////abs/path/to/openspec-ui.db   # absolute path
+export OPENSPEC_UI_DATABASE_URL=sqlite:////abs/path/to/openspec-ui.sqlite3   # absolute path
 export OPENSPEC_UI_TEST_COMMAND="pytest"                                # or "npm test"
 alembic upgrade head
 ```
@@ -78,24 +78,6 @@ OPENSPEC_UI_INTEGRATION=1 pytest -m integration -s        # real Claude: questio
 - Single-user, local, no auth. Enterprise controls (auth, RBAC, retention of stored code/traces) are not built.
 - Full event traces live only in the database in v1; decisions are rebuildable from git, traces are not.
 - The database and worktrees contain proprietary code and agent output. Keep the DB file out of git and check workplace policy before using a real repo.
-- No UI yet (Streamlit viewer and decision cards are the next change). No CI integration; local test output only.
+- No UI for this gated flow; the CLI and API drive it. No CI integration; local test output only.
 - Only the first gate was exercised against the real agent end to end; later stages are covered with a scripted agent. Run the full flow on a toy repo before demoing it live.
 - The agent can still choose to guess instead of asking. The gates are enforced by the engine, so a guess still has to pass human review.
-
-## Demo with the review console
-
-Two terminals, same environment variables as above (`alembic upgrade head` once).
-
-```bash
-openspec-ui serve --demo       # terminal 1: engine with a scripted agent (use plain `serve` for Claude Code)
-openspec-ui ui                 # terminal 2: console at http://127.0.0.1:8501
-```
-
-1. Type your name under "Reviewer name" (recorded in each decision file).
-2. Sidebar: change name `add-shout-flag`, describe the intent, "Start run".
-3. "Continue run". The demo agent asks which tests to commit to: answer, then "Continue run" again.
-4. At the proposal gate read the artifact. Press "Request changes" with an empty comment (refused: a comment is required), then with a comment, then "Continue run" and approve.
-5. Repeat at design, tasks, and before apply. At "after tests" the console shows the test result in words, the output, and the code diff.
-6. After the last approval, "Finish run". Open the "Decisions" and "Trace" views, then look at `openspec/changes/add-shout-flag/decisions/` in the worktree: each click is a committed file.
-
-Verified 2026-12-15 by driving the real console over Streamlit's agent API against a live engine (all five gates, one question, one revision): seven decisions recorded and committed, test evidence stored beside the final one.

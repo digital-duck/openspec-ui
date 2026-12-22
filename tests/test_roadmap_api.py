@@ -52,8 +52,8 @@ def test_missing_command_is_explained(tmp_path):
         RoadmapTool(str(tmp_path / "nope")).read("demo")
 
 
-def test_command_without_roadmap_is_explained(tmp_path):
-    old = stub.script(tmp_path / "old", "#!/bin/sh\necho \"Error: No such command 'roadmap'.\" >&2\nexit 2\n")
+def test_command_without_locations_is_explained(tmp_path):
+    old = stub.script(tmp_path / "old", "#!/bin/sh\necho \"Error: No such command 'locations'.\" >&2\nexit 2\n")
     with pytest.raises(RoadmapError, match="too old"):
         RoadmapTool(old).read("demo")
 
@@ -66,13 +66,9 @@ def test_a_hung_command_times_out(tmp_path):
 
 # --- routes
 
-def test_repos_lists_stores_and_the_target_repo_as_default(tmp_path, client, base, monkeypatch):
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    stub.script(bin_dir / "openspec", stub.OPENSPEC.format(python="/usr/bin/env python3", root=str(base / "demo")))
-    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+def test_repos_lists_registered_stores_with_their_code(client, base):
     repos = client.get("/roadmap/repos").json()
-    assert [(r["value"], r["default"]) for r in repos] == [("demo", False), (str((tmp_path / "target").resolve()), True)]
+    assert [(r["value"], r["path"], r["default"]) for r in repos] == [("demo", str(base / "code"), True), ("nocode", None, False)]
 
 
 def test_reading_before_generation_writes_nothing(client, base):
@@ -108,12 +104,14 @@ def test_a_file_that_is_not_a_roadmap_is_reported(client, base):
     assert r.status_code == 422 and "not a roadmap" in r.json()["detail"]
 
 
-@pytest.mark.parametrize("repo", ["", "  ", "--help", "-x"])
-def test_a_repo_that_looks_like_an_option_is_refused(client, base, repo):
+@pytest.mark.parametrize("repo", ["", "  ", "--help", "-x", "nope", "PATH"])
+def test_only_registered_repos_are_accepted(client, base, repo):
+    repo = str(base / "demo") if repo == "PATH" else repo  # a path to a real root is refused too
     for r in (client.get("/roadmap", params={"repo": repo}), client.post("/roadmap/refresh", json={"repo": repo}),
-              client.post("/roadmap/snapshot", json={"repo": repo, "name": "a"})):
-        assert r.status_code == 422
-    assert not (base / "calls.log").exists()
+              client.post("/roadmap/snapshot", json={"repo": repo, "name": "a"}),
+              client.get("/roadmap/document", params={"repo": repo, "kind": "change", "name": "add-x"})):
+        assert r.status_code == 422 and "not a registered repo" in r.json()["detail"]
+    assert not (base / "calls.log").exists() and not target(base).exists()
 
 
 def test_snapshot_saves_and_returns_the_refreshed_roadmap(client, base):

@@ -5,14 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from contextlib import asynccontextmanager
+from urllib.parse import urlsplit
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 
+from .agent.base import RunnerUnavailable
 from .audit import reindex_change
+from .chat import ChatBusy, ChatError, ChatService
 from .db.models import Decision, Run
 from .engine import Engine, GateError
 from .openspec_cli import OpenSpecError
@@ -20,6 +24,23 @@ from .review import artifacts_for, diff_for, evidence_out
 from .roadmap import RoadmapError, RoadmapTool
 from .runner.worktree import GitError
 from .trace import render_trace
+
+
+# The engine is for this machine only: the names a request may address it by, and pages that may call it.
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+class SendIn(BaseModel):
+    repo: str
+    message: str
+    change: Optional[str] = None
+
+
+class ReplyIn(BaseModel):
+    repo: str
+    id: str
+    decision: Optional[str] = None
+    answers: Optional[dict[str, str]] = None
 
 
 class NewRun(BaseModel):
@@ -65,10 +86,35 @@ def decision_out(d: Decision) -> dict[str, Any]:
     }
 
 
-def create_app(engine: Engine) -> FastAPI:
-    app = FastAPI(title="openspec-ui engine", version="0.1.0")
+def _host(value: str) -> Optional[str]:
+    try:
+        return urlsplit(value).hostname
+    except ValueError:
+        return None
+
+
+def create_app(engine: Engine, chat: Optional[ChatService] = None) -> FastAPI:
+    roadmaps = chat.roadmaps if chat else RoadmapTool(engine.settings.graph_store_binary)
+    chat = chat or ChatService(engine.repo, engine.settings, roadmaps)
+
+    @asynccontextmanager
+    async def lifespan(_):
+        yield
+        await chat.shutdown()  # no agent process outlives the engine
+
+    app = FastAPI(title="openspec-ui engine", version="0.1.0", lifespan=lifespan)
     tasks: dict[uuid.UUID, asyncio.Task] = {}
-    roadmaps = RoadmapTool(engine.settings.graph_store_binary)
+
+    @app.middleware("http")
+    async def local_only(request: Request, call_next):
+        origin = request.headers.get("origin")
+        if _host("//" + request.headers.get("host", "")) not in LOCAL_HOSTS or (origin and _host(origin) not in LOCAL_HOSTS):
+            return JSONResponse({"detail": "the engine only serves this machine"}, status_code=403)
+        return await call_next(request)
+
+    @app.exception_handler(ChatError)
+    async def _chat_error(_, exc: ChatError):
+        return JSONResponse({"detail": str(exc)}, status_code=409 if isinstance(exc, ChatBusy) else 422)
 
     def _run(run_id: str) -> Run:
         try:
@@ -81,6 +127,7 @@ def create_app(engine: Engine) -> FastAPI:
         from fastapi.responses import JSONResponse
         return JSONResponse({"detail": str(exc)}, status_code=409)
 
+    @app.exception_handler(RunnerUnavailable)
     @app.exception_handler(RoadmapError)
     @app.exception_handler(OpenSpecError)
     @app.exception_handler(GitError)
@@ -199,5 +246,26 @@ def create_app(engine: Engine) -> FastAPI:
     @app.post("/roadmap/snapshot", status_code=201)
     def snapshot_roadmap(body: SnapshotIn):
         return roadmaps.snapshot(body.repo, body.name)
+
+    # the Console's chat; async, so turns and their pending requests are only touched on the event loop
+    @app.get("/chat")
+    async def chat_view(repo: str, change: Optional[str] = None, after: int = Query(-1)):
+        return await chat.view(repo, change, after)
+
+    @app.post("/chat/send", status_code=202)
+    async def chat_send(body: SendIn):
+        return await chat.send(body.repo, body.message, body.change)
+
+    @app.post("/chat/answer")
+    async def chat_answer(body: ReplyIn):
+        return chat.answer(body.repo, body.id, body.decision, body.answers)
+
+    @app.post("/chat/stop")
+    async def chat_stop(body: RepoIn):
+        return await chat.stop(body.repo)
+
+    @app.post("/chat/new")
+    async def chat_new(body: RepoIn):
+        return chat.new_conversation(body.repo)
 
     return app

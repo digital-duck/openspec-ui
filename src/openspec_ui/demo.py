@@ -89,3 +89,15 @@ class DemoRunner:
             if tasks.exists():
                 tasks.write_text(tasks.read_text().replace("- [ ]", "- [x]"))
         yield AgentEvent(EventKind.FINISHED, {"status": "done", "session_id": sid})
+
+
+def demo_chat(engine):
+    """The Console chat for `serve --demo`: a fixed reply, so the demo makes no API calls."""
+    from .agent.base import FakeAgent
+    from .chat import ChatService
+    from .roadmap import RoadmapTool
+    from .runner.events import AgentEvent, EventKind
+
+    reply = AgentEvent(EventKind.MESSAGE, {"text": "Demo mode: no agent is running. Start without `--demo` to talk to Claude Code."})
+    return ChatService(engine.repo, engine.settings, RoadmapTool(engine.settings.graph_store_binary),
+                       runner_factory=lambda: FakeAgent([[reply]]), sign_in=lambda: None)

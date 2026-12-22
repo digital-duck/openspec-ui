@@ -118,3 +118,54 @@ class Event(SQLModel, table=True):
     payload: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
     commit_sha: Optional[str] = None
     created_at: datetime = _ts()
+
+
+class ChatSession(SQLModel, table=True):
+    """One conversation with the agent about one repo."""
+
+    __tablename__ = "chat_session"
+
+    id: uuid.UUID = _uuid_pk()
+    user_id: str
+    workspace_id: str = Field(index=True)
+    repo: str = Field(index=True)
+    agent_session_id: Optional[str] = None
+    closed: bool = False
+    created_at: datetime = _ts()
+    updated_at: datetime = _ts()
+
+
+class ChatEvent(SQLModel, table=True):
+    __tablename__ = "chat_event"
+
+    id: uuid.UUID = _uuid_pk()
+    session_id: uuid.UUID = _uuid_fk("chat_session")
+    user_id: str
+    workspace_id: str
+    repo: str
+    seq: int  # order within the session
+    kind: str
+    payload: dict = Field(default_factory=dict, sa_column=Column(JSON, nullable=False))
+    created_at: datetime = _ts()
+
+
+class ChatTurn(SQLModel, table=True):
+    """What one turn cost, for later reports. Token counts are empty when the runner reports none."""
+
+    __tablename__ = "chat_turn"
+
+    id: uuid.UUID = _uuid_pk()
+    session_id: uuid.UUID = _uuid_fk("chat_session")
+    user_id: str
+    workspace_id: str
+    repo: str = Field(index=True)
+    change_name: Optional[str] = None
+    phase: str
+    runner: str
+    status: str
+    duration_ms: int
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    cache_read_tokens: Optional[int] = None
+    cache_write_tokens: Optional[int] = None
+    created_at: datetime = _ts()

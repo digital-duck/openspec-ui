@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCAN = list((ROOT / "src" / "openspec_ui").rglob("*.py")) + list((ROOT / "migrations").rglob("*.py"))
 
-FORBIDDEN = [r"\bPRAGMA\b", r"\bAUTOINCREMENT\b", r"\bsqlite3\b", r"sqlite_master", r"sqlalchemy\.dialects", r"\.text\("]
+FORBIDDEN = [r"\bPRAGMA\b", r"\bAUTOINCREMENT\b", r"(?<!\.)\bsqlite3\b", r"sqlite_master", r"sqlalchemy\.dialects", r"\.text\("]
 
 
 def test_no_engine_specific_sql():
