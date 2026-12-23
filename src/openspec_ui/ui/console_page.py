@@ -185,9 +185,16 @@ def current_view() -> str:
 def sidebar(client: ApiClient) -> tuple[str, bool, bool, str]:
     """(repo, refresh clicked, snapshot clicked, snapshot name). The repo is '' until a registered one is chosen."""
     st.subheader("Console")
-    repos = client.roadmap_repos()
+    title, button = st.columns([4, 1], vertical_alignment="center")  # a widget's own label cannot hold a button
+    with title:
+        st.markdown("Repo")
+    with button:
+        reload = st.button("\U0001F5C2\uFE0F", key="repo_reload", help="Reload the list of repos registered with graph-store")
+    repos = client.roadmap_repos(fresh=reload)
     labels = {r["value"]: r["label"] for r in repos}
     default = next((i for i, r in enumerate(repos) if r["default"]), 0)
+    if st.session_state.get("roadmap_repo") not in (None, *labels):  # the picked repo is no longer registered
+        del st.session_state["roadmap_repo"]
     linked = st.query_params.get("repo")
     unknown = bool(linked) and linked not in labels
     if linked and not unknown and "roadmap_repo" not in st.session_state:  # a fresh visit to a link; then the picker decides
@@ -197,9 +204,10 @@ def sidebar(client: ApiClient) -> tuple[str, bool, bool, str]:
     picker, button = st.columns([4, 1], vertical_alignment="bottom")
     with picker:
         repo = st.selectbox("Repo", list(labels), index=default if labels else None, format_func=labels.get, key="roadmap_repo",
-                            placeholder="Pick a registered repo") or ""
+                            placeholder="Pick a registered repo", label_visibility="collapsed") or ""
     with button:
-        refresh = st.button("\U0001F504", key="roadmap_refresh", disabled=not repo, help="Refresh")
+        refresh = st.button("\U0001F504", key="roadmap_refresh", disabled=not repo,
+                            help="Rebuild this repo's roadmap (writes openspec/roadmap.graph.yaml)")
     with st.form("snapshot", border=False):
         field, button = st.columns([4, 1], vertical_alignment="bottom")
         with field:

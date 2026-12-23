@@ -64,9 +64,9 @@ class RoadmapTool:
             raise RoadmapError(message)
         return done.stdout
 
-    def stores(self) -> list[dict[str, Any]]:
+    def stores(self, fresh: bool = False) -> list[dict[str, Any]]:
         """The registered stores with where their code is: [{id, store, path, missing, url}]."""
-        if self._stores and time.monotonic() - self._stores[0] < CACHE_SECONDS:
+        if not fresh and self._stores and time.monotonic() - self._stores[0] < CACHE_SECONDS:
             return self._stores[1]
         try:
             found = [{"id": s["id"], "store": s["store"], "path": s["path"], "missing": s["missing"], "url": s["url"]}
@@ -90,9 +90,9 @@ class RoadmapTool:
         # `--repo=value` keeps a value from ever being read as another option
         return self._exec([self.binary, "roadmap", f"--repo={repo}", *args])
 
-    def repos(self, target_repo: Path) -> list[dict[str, Any]]:
+    def repos(self, target_repo: Path, fresh: bool = False) -> list[dict[str, Any]]:
         """The registered stores for the picker. The default is the one whose code is the target repo, else the first with code."""
-        stores = self.stores()
+        stores = self.stores(fresh)
         target = str(Path(target_repo).resolve())
         default = next((s["id"] for s in stores if s["path"] == target),
                        next((s["id"] for s in stores if s["path"] and not s["missing"]), None))

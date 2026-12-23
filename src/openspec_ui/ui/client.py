@@ -78,8 +78,8 @@ class ApiClient:
         return self._call("GET", f"/runs/{run_id}/evidence")
 
     # roadmaps
-    def roadmap_repos(self) -> list[dict]:
-        return self._call("GET", "/roadmap/repos")
+    def roadmap_repos(self, fresh: bool = False) -> list[dict]:
+        return self._call("GET", "/roadmap/repos", params={"fresh": True} if fresh else {})
 
     def roadmap(self, repo: str) -> dict:
         return self._call("GET", "/roadmap", params={"repo": repo})

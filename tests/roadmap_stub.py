@@ -14,7 +14,10 @@ base = Path({base!r})
 if sys.argv[1] == "locations":  # registered: `demo` with code in <base>/code, and `nocode` without
     import json
     code = base / "code"
-    print(json.dumps({"stores": [
+    added = base / "added.txt"  # repos registered after the test began
+    extra = [{"id": n, "store": str(base / n), "path": None, "missing": False, "url": None}
+             for n in (added.read_text().split() if added.is_file() else [])]
+    print(json.dumps({"stores": extra + [
         {"id": "demo", "store": str(base / "demo"), "path": str(code), "missing": not code.is_dir(), "url": None},
         {"id": "nocode", "store": str(base / "nocode"), "path": None, "missing": False, "url": None}]}))
     sys.exit(0)

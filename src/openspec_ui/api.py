@@ -228,8 +228,8 @@ def create_app(engine: Engine, chat: Optional[ChatService] = None) -> FastAPI:
 
     # roadmaps: reading never writes; only refresh and snapshot run a generating command
     @app.get("/roadmap/repos")
-    def roadmap_repos():
-        return roadmaps.repos(engine.settings.target_repo)
+    def roadmap_repos(fresh: bool = False):
+        return roadmaps.repos(engine.settings.target_repo, fresh)
 
     @app.get("/roadmap")
     def roadmap(repo: str):

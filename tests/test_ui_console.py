@@ -100,7 +100,25 @@ def test_not_generated_points_to_refresh_and_writes_nothing(client, base):
 def test_refresh_and_snapshot_are_icon_buttons_with_names_on_hover(client):
     at = page(client)
     buttons = [at.button(key="roadmap_refresh"), at.button(key="roadmap_snapshot")]
-    assert [(b.label, b.help) for b in buttons] == [("\U0001F504", "Refresh"), ("\U0001F4F7", "Snapshot")]
+    assert [(b.label, b.help) for b in buttons] == [
+        ("\U0001F504", "Rebuild this repo's roadmap (writes openspec/roadmap.graph.yaml)"), ("\U0001F4F7", "Snapshot")]
+
+
+def test_reloading_the_repo_list_shows_a_new_repo_and_keeps_the_picked_one(client, base):
+    at = page(client)
+    assert at.button(key="repo_reload").help == "Reload the list of repos registered with graph-store"
+    (base / "added.txt").write_text("aaa")  # registered after the page was opened, and listed first
+    at = at.button(key="repo_reload").click().run()  # at once: the engine's short cache is skipped
+    picker = at.selectbox(key="roadmap_repo")
+    assert picker.options == ["aaa", "demo", "nocode"] and picker.value == "demo"
+
+
+def test_a_picked_repo_that_is_no_longer_registered_is_dropped(client, base):
+    (base / "added.txt").write_text("aaa")
+    at = page(client, "aaa")
+    (base / "added.txt").unlink()
+    at = at.button(key="repo_reload").click().run()
+    assert not at.exception and at.selectbox(key="roadmap_repo").value in ("demo", "nocode")
 
 
 def test_refresh_shows_the_roadmap_and_its_update_time(client, base):
