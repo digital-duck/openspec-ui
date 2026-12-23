@@ -82,7 +82,8 @@ def tick_key(name: str) -> str:
     return f"batch_tick_{name}"
 
 
-def pick(view: str, repo: str, entries: dict[str, str], tickable: frozenset[str] = frozenset()) -> str:
+def pick(view: str, repo: str, entries: dict[str, str], tickable: frozenset[str] = frozenset(),
+         progress: Optional[dict[str, str]] = None) -> str:
     """The list pane: one link per entry, with a checkbox before those in `tickable`; returns the name in the URL, or the first."""
     picked = st.query_params.get("item")
     if picked not in entries:
@@ -91,6 +92,8 @@ def pick(view: str, repo: str, entries: dict[str, str], tickable: frozenset[str]
     with st.container(height=650, border=False, gap="xxsmall", key="roadmap_list"):
         for name, emoji in entries.items():
             text = f"{emoji} {selected(name) if name == picked else name}"
+            if progress and progress.get(name, "-") != "-":
+                text += f" ({progress[name]})"
             if not tickable:
                 link(text, repo, view, name)
                 continue
@@ -114,7 +117,8 @@ def show_documents(client: ApiClient, repo: str, kind: str, name: str) -> None:
     if not labels:
         st.caption("No documents.")
         return
-    for tab, label in zip(st.tabs(labels, key=f"roadmap_tabs_{kind}_{name}"), labels):
+    default = "tasks" if kind == "change" and "tasks" in labels else None  # a change is followed by its tasks
+    for tab, label in zip(st.tabs(labels, default=default, key=f"roadmap_tabs_{kind}_{name}"), labels):
         document = found.get(label)
         with tab:
             if document is None:
@@ -171,7 +175,8 @@ def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optio
     left, right = st.columns([1, 4])
     active = frozenset(n for n, c in changes.items() if c["state"] == "active")
     with left:
-        name = pick("changes", repo, {n: CHANGE_EMOJI.get(c["state"], "") for n, c in changes.items()}, active)
+        name = pick("changes", repo, {n: CHANGE_EMOJI.get(c["state"], "") for n, c in changes.items()}, active,
+                    {n: item_row(c)["Tasks"] for n, c in changes.items() if c["state"] != "planned"})
     # in the list's order, which is the order they are applied in
     st.session_state["batch_ticked"] = [n for n in changes if n in active and st.session_state.get(tick_key(n))]
     with right:
@@ -234,7 +239,9 @@ def sidebar(client: ApiClient) -> tuple[str, bool]:
         default = None if unknown and "roadmap_repo" not in st.session_state else 0
     picker, button = st.columns([4, 1], vertical_alignment="bottom")
     with picker:
-        repo = st.selectbox("Repo", list(labels), index=default if labels else None, format_func=labels.get, key="roadmap_repo",
+        # once the key is in session state it decides the pick; passing an index too makes Streamlit warn
+        pick = {} if "roadmap_repo" in st.session_state else {"index": default if labels else None}
+        repo = st.selectbox("Repo", list(labels), format_func=labels.get, key="roadmap_repo", **pick,
                             placeholder="Pick a registered repo", label_visibility="collapsed") or ""
     with button:
         refresh = st.button("\U0001F504", key="roadmap_refresh", disabled=not repo,
