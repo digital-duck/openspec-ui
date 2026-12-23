@@ -34,6 +34,10 @@ class Settings:
     bind_port: int = 8000
     # Where UI clients reach the engine API (the Streamlit console uses this).
     api_url: str = "http://127.0.0.1:8000"
+    # The user's choices made on the Settings page (YAML, outside git, hand-editable).
+    settings_file: Path = Path("~/openspec/openspec-ui.settings.yaml")
+    # How many agent turns may run at once across all repos.
+    max_turns: int = 3
     # Single-user defaults; carried on records so v2 can add real users.
     user_id: str = "local"
     workspace_id: str = "default"
@@ -49,6 +53,9 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
 
     host = get("BIND_HOST", defaults.bind_host)
     port = int(get("BIND_PORT", str(defaults.bind_port)))
+    raw = get("MAX_TURNS", str(defaults.max_turns)).strip()
+    if not raw.isascii() or not raw.isdigit() or int(raw) < 1:
+        raise ValueError(f"OPENSPEC_UI_MAX_TURNS is {raw!r}; set it to a whole number from 1.")
     return Settings(
         api_url=get("API_URL", f"http://{host}:{port}"),
         database_url=expand_database_url(get("DATABASE_URL", defaults.database_url)),
@@ -57,6 +64,8 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         graph_store_binary=get("GRAPH_STORE", defaults.graph_store_binary),
         bind_host=host,
         bind_port=port,
+        max_turns=int(raw),
+        settings_file=Path(get("SETTINGS_FILE", str(defaults.settings_file))).expanduser(),
         user_id=get("USER_ID", defaults.user_id),
         workspace_id=get("WORKSPACE_ID", defaults.workspace_id),
     )

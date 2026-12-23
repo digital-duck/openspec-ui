@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .agent.base import RunnerUnavailable
+from .app_settings import KEYS, SettingsError, agents
 from .chat import ChatBusy, ChatError, ChatService
 from .chatlog import ChatLog, LogError
 from .config import Settings
@@ -38,6 +39,11 @@ class ActionIn(BaseModel):
     name: Optional[str] = None  # the change an exploration is saved into
 
 
+class BatchIn(BaseModel):
+    repo: str
+    changes: list[str]
+
+
 class AcceptAllIn(BaseModel):
     repo: str
     on: bool
@@ -57,6 +63,15 @@ class RepoIn(BaseModel):
 class SnapshotIn(BaseModel):
     repo: str
     name: str
+
+
+class SettingsIn(BaseModel):
+    """Only the settings sent are changed; null puts one back to its default."""
+
+    runner: Optional[str] = None
+    model: Optional[str] = None
+    effort: Optional[str] = None
+    max_turns: Optional[int] = None
 
 
 def _host(value: str) -> Optional[str]:
@@ -93,6 +108,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     async def _log_error(_, exc: LogError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
+    @app.exception_handler(SettingsError)
     @app.exception_handler(RunnerUnavailable)
     @app.exception_handler(RoadmapError)
     async def _env_error(_, exc: Exception):
@@ -132,6 +148,10 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     async def chat_action(body: ActionIn):
         return await chat.act(body.repo, body.action, body.change, body.name)
 
+    @app.post("/chat/batch", status_code=202)
+    async def chat_batch(body: BatchIn):
+        return await chat.apply_many(body.repo, body.changes)
+
     @app.post("/chat/send", status_code=202)
     async def chat_send(body: SendIn):
         return await chat.send(body.repo, body.message, body.change)
@@ -147,6 +167,25 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     @app.post("/chat/new")
     async def chat_new(body: RepoIn):
         return chat.new_conversation(body.repo)
+
+    # the Settings page: what is in force and where it comes from, and the choices the engine offers
+    @app.get("/settings")
+    def get_settings():
+        app_settings = chat.app_settings
+        error, values = None, None
+        try:
+            values = app_settings.values()
+        except SettingsError as e:
+            error = str(e)
+        problem = chat._sign_in()
+        return {"values": values, "error": error, "file": str(app_settings.path), "choices": app_settings.choices(),
+                "agents": agents(), "sign_in": {"ok": problem is None, "problem": problem}}
+
+    @app.put("/settings")
+    def put_settings(body: SettingsIn):
+        changes = {k: getattr(body, k) for k in body.model_fields_set if k in KEYS}
+        chat.app_settings.update(changes)
+        return get_settings()
 
     # the Chat Log: reading only
     @app.get("/log/sessions")

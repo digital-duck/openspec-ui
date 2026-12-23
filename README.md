@@ -39,6 +39,55 @@ Set via environment variables (all optional), in the shell that runs the engine:
 | `OPENSPEC_UI_API_URL` | from host and port | Where the page reaches the engine |
 | `OPENSPEC_UI_USER_ID`, `OPENSPEC_UI_WORKSPACE_ID` | `local`, `default` | Stored on every record |
 | `OPENSPEC_UI_WORKTREE_DIR` | `~/openspec/worktree` | Where worktrees live; `graph-store` clones repos there too |
+| `OPENSPEC_UI_MAX_TURNS` | `3` | Most agent turns running at once across all repos; a whole number from 1. A bad value stops the engine at start. The Settings page can override it (1 to 10) |
+| `OPENSPEC_UI_SETTINGS_FILE` | `~/openspec/openspec-ui.settings.yaml` | Where the Settings page keeps your choices |
+
+### Limits on running turns
+
+- **At most `OPENSPEC_UI_MAX_TURNS` turns run at once** (default 3), counted across repos. A turn waiting for your answer, and
+  a batch of changes being applied, each hold one slot. A further message is refused, not queued: nothing is started or logged,
+  and the message names the busy repos and which of them are waiting for an answer. A slot frees when a turn ends, fails or is
+  stopped.
+- **One turn per code folder.** A turn is refused while another runs in the same folder under any repo name, or in a folder
+  that contains it or lies inside it (links are followed).
+
+Not covered: terminal `claude` sessions, a second engine on the same database, edits to the same files by hand, commits to
+`graph-store`, and concurrent roadmap writes. The limits live in the engine's memory, so a restart clears them.
+
+### Settings page
+
+The **Settings** page (the third page, in the sidebar) shows how the next turn will run and lets you change it without
+restarting the engine:
+
+- **In force:** for the runner, model, effort and the number of turns at once, the value the next turn uses and where it
+  comes from: *your choice on this page*, *the engine's environment* (for the model, `ANTHROPIC_MODEL`; for the runner and the
+  limit, the variables above) or *the default*. A model or effort that is not chosen is passed as no option, so Claude Code
+  decides. The page also shows whether Claude Code is signed in.
+- **Choose:** the runner (`claude -p` or the Agent SDK), the model (`opus`, `sonnet`, `haiku`, `fable`, plus any under
+  `models:` in the settings file), the effort (`low`, `medium`, `high`, `xhigh`, `max`) and the limit on running turns (1 to
+  10). *Default* removes your choice. A choice applies from the next turn, for all repos; a running turn keeps what it started
+  with, and lowering the limit below what is running stops nothing. Choosing the Agent SDK when it is not installed is
+  refused and says what to install.
+- **Coding agents:** Claude Code, Codex CLI and Gemini CLI, whether each is on the engine's `PATH` and its version. Only Claude
+  Code can be picked; the others are marked *not supported yet*.
+- **Settings file:** your choices are kept in `~/openspec/openspec-ui.settings.yaml` (change the place with
+  `OPENSPEC_UI_SETTINGS_FILE`), outside git. You may edit it:
+
+  ```yaml
+  runner: cli          # cli | sdk
+  model: opus
+  effort: high
+  max_turns: 4         # 1 to 10
+  models: [claude-opus-4-1]   # more model names to offer
+  ```
+
+  A file that is not valid, or holds a value the page does not offer, is shown on the page and left as it is; no turn starts
+  until you fix it. The page and its routes accept only these values: no program paths, addresses or keys, and nothing that
+  changes permission requests.
+
+Each finished turn records the model the agent reported, and the Chat Log shows it in the turn's header. A turn recorded before
+this, or for which the agent reported none, shows no model. A conversation can go on after a change of model or runner, because
+both runners resume Claude Code's own session.
 
 The database holds your messages, the agent's replies and the commands and file contents it asked to use. Keep it private and
 out of git.
@@ -78,7 +127,7 @@ which) can be browsed, but its chat is off.
   (`/?repo=ui&view=changes&item=add-roadmap-page`).
 - The roadmap refresh button writes `openspec/roadmap.graph.yaml` in the
   OpenSpec root that holds the repo's specs; opening the page only reads.
-- **Snapshot** also keeps a dated, named copy in `openspec/roadmaps/`, never overwritten.
+- **Snapshot** (at the bottom of the sidebar) also keeps a dated, named copy in `openspec/roadmaps/`, never overwritten.
 - Milestones come from `openspec/milestones.yaml`, which you write:
 
   ```yaml
@@ -120,7 +169,7 @@ which) can be browsed, but its chat is off.
 - **Chat Log** (the second page, linked at the top of the sidebar) keeps its filters and list in the sidebar. It lists every recorded conversation, open or closed and also of repos that are
   no longer registered, newest activity first. Filter by repo, change and the date from which there was activity, and search
   (ignoring case) what you sent, the agent's replies and questions, errors, and the commands and file paths of its actions. Pick one to read it turn by turn: the time, change and phase, how it ended, the
-  duration and the reported token counts. Each turn's actions and permission answers are collapsed, with their number and the
+  duration, the model the agent reported and the reported token counts. Each turn's actions and permission answers are collapsed, with their number and the
   number denied, refused and accepted automatically visible; open them to see each command in full. The page only reads, so
   it changes nothing and a running turn goes on. Command output and hidden reasoning are not recorded, so they are not there.
 - The Console has no git buttons. The agent can commit or push if you ask, with your own git setup and permissions.

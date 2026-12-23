@@ -75,7 +75,7 @@ def test_the_picker_lists_only_registered_repos(client):
     at = page(client, repo=None)
     picker = at.selectbox(key="roadmap_repo")
     assert list(picker.options) == ["demo", "nocode"] and picker.value == "demo"
-    assert [t.label for t in at.text_input] == ["Snapshot name", "Change to save into"]  # no box for a path
+    assert [t.label for t in at.text_input] == ["Change to save into", "Snapshot name"]  # no box for a path
 
 
 def test_an_unregistered_link_shows_nothing_from_it(client, base):
@@ -434,3 +434,250 @@ def test_each_turn_offers_its_reply_to_copy():
     assert replies(two, running=False) == {4: "t1\n\nt3", 6: "t6"}
     assert replies(events("user", "message", "user", "finished"), running=False) == {1: "t1"}  # cut off, then silent
     assert replies(events("user", "tool_call", "finished"), running=False) == {}
+
+
+# --- applying several changes
+
+def with_open_changes(w, *names):
+    for name in names:
+        folder = w.base / "demo" / "openspec" / "changes" / name
+        folder.mkdir(parents=True)
+        (folder / "tasks.md").write_text("- [ ] one\n")
+
+
+def ticked_page(w, *names):
+    with_open_changes(w, "add-a", "add-b")
+    at = view(refresh(chat_page(w)), "changes")
+    for name in names:
+        at.checkbox(key=f"batch_tick_{name}").check()
+    return at.run() if names else at
+
+
+def queue_done(view):
+    return not view["running"] and view["queue"] and not view["queue"]["active"]
+
+
+def test_only_in_progress_changes_have_a_checkbox(make):
+    at = ticked_page(make())
+    assert sorted(c.key for c in at.checkbox if c.key.startswith("batch_tick_")) == ["batch_tick_add-a", "batch_tick_add-b"]  # add-x is complete
+    assert all(c.label.startswith("Apply add-") and "together" in c.label for c in at.checkbox)
+
+
+def test_apply_with_nothing_or_one_change_ticked_acts_on_the_picked_change(make):
+    w = make()
+    at = ticked_page(w, "add-b")
+    assert at.button(key="act_apply").help == "/openspec-apply-change add-a (store `demo`)"
+    assert "wait at each permission" not in chat_text(at)
+    at.button(key="act_apply").click().run()
+    finish(w, at, change="add-a")
+    assert [c.prompt.split("\n")[0] for c in w.agent.calls] == ["/openspec-apply-change add-a (store `demo`)"]
+    assert w.view()["queue"] is None
+
+
+def test_apply_with_several_ticked_runs_them_in_list_order_and_shows_progress(make):
+    w = make([("ask", "Bash", {"command": "slow"})], [])
+    at = ticked_page(w, "add-b", "add-a")  # ticked in the other order
+    button = at.button(key="act_apply")
+    assert not button.disabled and "2 changes" in button.help and "add-a, add-b" in button.help
+    assert "Accept All is off, so the queue will wait at each permission request and question." in chat_text(at)
+    button.click().run()
+    w.waiting()
+    at = at.run()
+    text = chat_text(at)
+    assert "Applying 1 of 2:** add-a" in text and "add-a: running | add-b: waiting" in text
+    assert at.button(key="act_apply").disabled and not at.button(key="chat_stop").disabled
+    w.post("answer", id=w.view()["pending"][0]["id"], decision="once")
+    w.wait(queue_done)
+    text = chat_text(at.run())
+    assert "Apply of 2 changes ended." in text and "add-a: done | add-b: done" in text
+    assert [c.prompt.split("\n")[0] for c in w.agent.calls] == [f"/openspec-apply-change add-{n} (store `demo`)" for n in "ab"]
+
+
+def test_the_batch_warning_is_gone_with_accept_all_and_a_stopped_queue_says_where(make):
+    w = make([("ask", "Bash", {"command": "slow"})], [])
+    at = ticked_page(w, "add-a", "add-b")
+    at.toggle(key="chat_accept_all_demo").set_value(True).run()
+    assert "wait at each permission" not in chat_text(at)
+    at.toggle(key="chat_accept_all_demo").set_value(False).run()
+    at.button(key="act_apply").click().run()
+    w.waiting()
+    at.run().button(key="chat_stop").click().run()
+    w.wait(queue_done)
+    text = chat_text(at.run())
+    assert "ended." in text and "add-a: stopped | add-b: not run" in text
+
+
+def test_the_client_starts_a_batch(make):
+    w = make([], [])
+    with_open_changes(w, "add-a", "add-b")
+    api = ApiClient("http://engine.test", http=w.http)
+    api.refresh_roadmap("demo")
+    assert api.chat_batch("demo", ["add-a", "add-b"])["started"]
+    assert [i["change"] for i in w.wait(queue_done)["queue"]["items"]] == ["add-a", "add-b"]
+
+
+def test_changes_are_grouped_by_state_and_sorted_within_each_group(make):
+    w = make()
+    with_open_changes(w, "add-10", "add-2", "add-b")
+    archive = w.base / "demo" / "openspec" / "changes" / "archive"
+    for name in ("2026-01-01-zeta", "2026-01-01-alpha"):
+        (archive / name).mkdir(parents=True)
+    at = view(refresh(chat_page(w)), "changes")
+    names = [parse_qs(p.query_string)["item"][0] for p in links(at.main)]
+    assert names[:3] == ["add-2", "add-10", "add-b"] and names[3] == "add-x"  # in progress, then ready to archive
+    assert names[4:] == sorted(names[4:]) and all(n.endswith(("alpha", "zeta")) for n in names[4:])  # archived last
+    assert [c.key for c in at.checkbox if c.key.startswith("batch_tick_")] == ["batch_tick_add-2", "batch_tick_add-10", "batch_tick_add-b"]
+
+
+# --- tabs: only new messages are fetched, and a change made elsewhere is shown
+
+class Recording(ApiClient):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        self.afters = []
+
+    def chat(self, repo, change=None, after=-1):
+        self.afters.append(after)
+        return super().chat(repo, change, after)
+
+
+def recording_page(world):
+    client = Recording("http://engine.test", http=world.http)
+    return page(client), client
+
+
+def test_the_view_says_the_last_message_number(make):
+    w = make([h.say("a")])
+    assert w.view()["last_seq"] == -1
+    w.send("hi")
+    assert w.wait()["last_seq"] == 2 and w.view(after=1)["events"][0]["seq"] == 2
+
+
+def test_only_new_messages_are_fetched_and_the_earlier_ones_stay(make):
+    w = make([h.say("first reply")], [h.say("second reply")])
+    at, client = recording_page(w)
+    at.chat_input(key="chat_input_demo").set_value("one").run()
+    at = finish(w, at)
+    client.afters.clear()
+    w.send("two")
+    w.wait(lambda v: v["last_seq"] == 5)
+    at.run()
+    text = chat_text(at)
+    assert "first reply" in text and "second reply" in text and "one" in text and "two" in text
+    assert text.count("first reply") == 1 and client.afters and client.afters[0] == 2  # not the whole conversation again
+
+
+def test_a_new_conversation_starts_empty(make):
+    w = make([h.say("old reply")])
+    at, client = recording_page(w)
+    at.chat_input(key="chat_input_demo").set_value("old").run()
+    at = finish(w, at)
+    assert "old reply" in chat_text(at)
+    w.post("new")  # from another tab
+    at.run()
+    text = chat_text(at)
+    assert "old reply" not in text and "Ask about the repo" in text
+    w.send("fresh")
+    w.wait()
+    at.run()
+    assert "fresh" in chat_text(at) and "old reply" not in chat_text(at)
+
+
+def watcher():
+    """The page as a tab draws it, then something happens in another tab, then the transcript polls."""
+    import streamlit as st
+
+    from openspec_ui.ui import chat_panel as p
+
+    client = st.session_state["_client"]
+    st.session_state["runs"] = st.session_state.get("runs", 0) + 1
+    st.session_state["chat_seen_demo"] = p.summary(p.chat_view(client, "demo", None))
+    elsewhere = st.session_state.pop("elsewhere", None)
+    if elsewhere:
+        elsewhere()
+    p.transcript(client, "demo", None)
+
+
+def poll(world, elsewhere=None) -> int:
+    """How many times the page was drawn after one poll, with `elsewhere` done between."""
+    at = AppTest.from_function(watcher, default_timeout=30)
+    at.session_state["_client"] = ApiClient("http://engine.test", http=world.http)
+    at.session_state["elsewhere"] = elsewhere
+    at.run()
+    assert not at.exception, at.exception
+    return at.session_state["runs"]
+
+
+def test_a_poll_with_nothing_new_leaves_the_page_alone(make):
+    w = make()
+    assert poll(w) == 1
+
+
+def test_accept_all_turned_on_elsewhere_redraws_the_page(make):
+    w = make()
+    assert poll(w, lambda: w.post("accept-all", on=True)) == 2
+
+
+def test_a_turn_from_elsewhere_redraws_the_page(make):
+    w = make([h.say("hi")])
+    assert poll(w, lambda: w.send("go")) == 2
+
+
+def test_a_turn_that_ended_elsewhere_redraws_the_page(make):
+    w = make([h.say("hi")])
+
+    def turn():
+        w.send("go")
+        w.wait()
+
+    assert poll(w, turn) == 2
+
+
+def test_a_new_conversation_from_elsewhere_redraws_the_page(make):
+    w = make([h.say("hi")])
+    w.send("go")
+    w.wait()
+    assert poll(w, lambda: w.post("new")) == 2
+
+
+def test_a_running_turn_does_not_redraw_the_page_for_each_message():
+    seen = {"session": "s", "last_seq": 1, "running": True, "accept_all": False, "pending": []}
+    from openspec_ui.ui.chat_panel import changed
+
+    assert not changed(seen, {**seen, "last_seq": 5, "pending": ["a"]})
+    assert changed(seen, {**seen, "accept_all": True}) and changed(seen, {**seen, "running": False})
+    idle = {**seen, "running": False}
+    assert changed(idle, {**idle, "last_seq": 5}) and changed(idle, {**idle, "pending": ["a"]})
+
+
+def test_a_page_newer_than_its_engine_still_draws(make, monkeypatch):
+    from openspec_ui.ui.chat_panel import changed, summary
+
+    real = ApiClient.chat
+    monkeypatch.setattr(ApiClient, "chat", lambda *a, **k: {key: v for key, v in real(*a, **k).items() if key != "last_seq"})
+    at = chat_page(make([]))
+    assert not at.exception and "older than this page" in chat_text(at)
+    assert at.text_input(key="roadmap_snapshot_name") and at.chat_input  # everything below the chat is still there
+    view = {"session": "s", "running": False, "pending": []}
+    assert not changed(summary(view), summary(view))
+
+
+def test_saving_an_exploration_without_a_name_warns(make):
+    w = make()
+    at = chat_page(w)
+    at.button(key="act_explore").click().run()
+    at = finish(w, at)
+    at.button(key="act_save").click().run()
+    assert not at.exception and "name the change to save into" in chat_text(at)
+    assert len(w.agent.calls) == 1  # nothing was sent
+
+
+def test_a_reloaded_client_raises_the_error_the_pages_catch():
+    import importlib.util
+
+    from openspec_ui.ui import client as loaded
+
+    spec = importlib.util.spec_from_file_location("client_reloaded", loaded.__file__)
+    again = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(again)
+    assert again.ApiClient is not loaded.ApiClient and again.ApiError is loaded.ApiError

@@ -1,0 +1,145 @@
+"""Applying several in-progress changes one after another, through the HTTP API, with a scripted agent."""
+import pytest
+
+import chat_helpers as h
+
+
+@pytest.fixture
+def make(tmp_path):
+    worlds = []
+
+    def build(*turns, changes=("add-a", "add-b", "add-c"), **kw):
+        w = h.World(tmp_path, turns, **kw)
+        for name in changes:
+            folder = w.base / "demo" / "openspec" / "changes" / name
+            folder.mkdir(parents=True)
+            (folder / "tasks.md").write_text("- [ ] one\n")
+        w.http.post("/roadmap/refresh", json={"repo": "demo"})
+        worlds.append(w)
+        return w
+
+    yield build
+    for w in worlds:
+        w.stop()
+
+
+def done(view):
+    return not view["running"] and view["queue"] and not view["queue"]["active"]
+
+
+def states(view):
+    return [i["state"] for i in view["queue"]["items"]]
+
+
+def batch(w, *changes):
+    return w.post("batch", changes=list(changes))
+
+
+def applied(w):
+    return [c.prompt.split("\n")[0] for c in w.agent.calls]
+
+
+def test_the_changes_are_applied_in_order_one_at_a_time(make):
+    w = make([h.say("a")], [h.say("b")], [h.say("c")])
+    assert batch(w, "add-a", "add-b", "add-c").status_code == 202
+    view = w.wait(done)
+    assert states(view) == ["done"] * 3 and (view["queue"]["position"], view["queue"]["total"]) == (3, 3)
+    assert applied(w) == [f"/openspec-apply-change add-{n} (store `demo`)" for n in "abc"]
+    assert [c.prompt.split("\n")[-1] for c in w.agent.calls] == [
+        f"[Console: the selected change is `add-{n}`; phase build]" for n in "abc"]
+
+
+def test_each_change_gets_a_new_conversation_and_its_own_log_entries(make):
+    w = make([h.say("a")], [h.say("b")])
+    batch(w, "add-a", "add-b")
+    w.wait(done)
+    assert [c.session_id for c in w.agent.calls] == [None, None]
+    turns = w.repo.chat_turns("default", "demo")
+    assert sorted(t.change_name for t in turns) == ["add-a", "add-b"] and len({t.session_id for t in turns}) == 2
+
+
+def test_nothing_else_starts_while_the_queue_runs(make):
+    w = make([("ask", "Bash", {"command": "slow"})], [])
+    batch(w, "add-a", "add-b")
+    w.waiting()
+    view = w.view()
+    assert view["running"] and view["queue"]["position"] == 1 and states(view) == ["running", "waiting"]
+    assert w.send("hi").status_code == 409 and w.post("new").status_code == 409 and batch(w, "add-c").status_code == 409
+    w.post("answer", id=view["pending"][0]["id"], decision="once")
+    assert states(w.wait(done)) == ["done", "done"]
+
+
+def test_a_failed_turn_ends_the_queue(make, monkeypatch):
+    w = make([h.say("a")], [h.say("b")], [h.say("c")])
+    original = w.agent.run_turn
+    n = {"turns": 0}
+
+    async def run_turn(request, ask):
+        n["turns"] += 1
+        async for event in original(request, ask):
+            if n["turns"] == 2 and event.kind.value == "finished":
+                event.data["status"] = "error"
+            yield event
+
+    monkeypatch.setattr(w.agent, "run_turn", run_turn)
+    batch(w, "add-a", "add-b", "add-c")
+    view = w.wait(done)
+    assert states(view) == ["done", "failed", "not_run"] and len(w.agent.calls) == 2
+    assert "add-b" in view["queue"]["reason"] and (view["queue"]["position"], view["queue"]["total"]) == (2, 3)
+
+
+def test_stop_ends_the_running_turn_and_the_rest(make):
+    w = make([h.say("working"), ("ask", "Bash", {"command": "slow"})], [], [])
+    batch(w, "add-a", "add-b", "add-c")
+    w.waiting()
+    assert w.post("stop").json() == {"stopping": True}
+    view = w.wait(done)
+    assert states(view) == ["stopped", "not_run", "not_run"] and len(w.agent.calls) == 1
+    assert [e["data"].get("text") for e in view["events"] if e["kind"] == "message"] == ["working"]  # what was logged stays
+
+
+def test_a_turn_that_cannot_start_ends_the_queue(make):
+    problems = iter([None, "Claude Code is not signed in."])
+    w = make([h.say("a")], [], sign_in=lambda: next(problems))
+    batch(w, "add-a", "add-b")
+    view = w.wait(done)
+    assert states(view) == ["done", "failed"] and view["queue"]["reason"] == "Claude Code is not signed in."
+
+
+def test_accept_all_stays_on_through_the_queue_and_destructive_calls_still_wait(make):
+    w = make([("ask", "Bash", {"command": "ls"})], [("ask", "Bash", {"command": "rm -rf build"})])
+    w.post("accept-all", on=True)
+    batch(w, "add-a", "add-b")
+    pending = w.waiting()
+    assert pending["destructive"] and w.view()["accept_all"] and w.view()["queue"]["position"] == 2
+    w.post("answer", id=pending["id"], decision="deny")
+    assert states(w.wait(done)) == ["done", "done"]
+    assert w.agent.replies[0].allow and not w.agent.replies[1].allow
+
+
+def test_a_plain_new_conversation_still_turns_accept_all_off(make):
+    w = make()
+    w.post("accept-all", on=True)
+    w.post("new")
+    assert not w.view()["accept_all"]
+
+
+@pytest.mark.parametrize("names, reason", [
+    ([], "Tick at least one"),
+    (["add-x"], "add-x"),  # complete, not in progress
+    (["add-a", "nope"], "nope"),
+])
+def test_only_in_progress_changes_are_accepted(make, names, reason):
+    w = make()
+    r = batch(w, *names)
+    assert r.status_code == 409 or r.status_code == 400 or r.status_code == 422
+    assert reason in r.text and not w.agent.calls
+
+
+def test_the_queue_is_dropped_by_a_restart(make):
+    w = make([h.say("a")])
+    batch(w, "add-a")
+    w.wait(done)
+    w.stop()
+    w.start()
+    assert w.view()["queue"] is None and not w.view()["running"]

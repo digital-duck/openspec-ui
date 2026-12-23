@@ -7,6 +7,7 @@ in the Changes view is the one the chat is about.
 Presentation only. Every state, count and total comes from the engine's payload (ApiClient); nothing is computed here.
 """
 
+import re
 from datetime import datetime
 from typing import Any, Optional
 
@@ -77,15 +78,27 @@ def link(label: str, repo: str, view: str, item: Optional[str] = None, **kwargs:
     st.page_link("console_page.py", label=label, query_params=params, **kwargs)
 
 
-def pick(view: str, repo: str, entries: dict[str, str]) -> str:
-    """The list pane: one link per entry; returns the name in the URL, or the first."""
+def tick_key(name: str) -> str:
+    return f"batch_tick_{name}"
+
+
+def pick(view: str, repo: str, entries: dict[str, str], tickable: frozenset[str] = frozenset()) -> str:
+    """The list pane: one link per entry, with a checkbox before those in `tickable`; returns the name in the URL, or the first."""
     picked = st.query_params.get("item")
     if picked not in entries:
         picked = next(iter(entries))
     st.query_params["item"] = picked  # a click on a link to the same page does not update the address bar by itself
     with st.container(height=650, border=False, gap="xxsmall", key="roadmap_list"):
         for name, emoji in entries.items():
-            link(f"{emoji} {selected(name) if name == picked else name}", repo, view, name)
+            text = f"{emoji} {selected(name) if name == picked else name}"
+            if not tickable:
+                link(text, repo, view, name)
+                continue
+            box, label = st.columns([1, 7], gap="xxsmall", vertical_alignment="center")
+            if name in tickable:
+                box.checkbox(f"Apply {name} together with the other ticked changes", key=tick_key(name), label_visibility="collapsed")
+            with label:
+                link(text, repo, view, name)
     return picked
 
 
@@ -133,16 +146,34 @@ def show_specs(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> None:
         show_documents(client, repo, "spec", name)
 
 
+GROUP_ORDER = ("active", "complete", "planned", "archived")  # in progress first, archived last
+
+
+def natural(name: str) -> list:
+    """Sort key for alphanumeric order: add-2 comes before add-10."""
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", name)]
+
+
+def grouped(changes: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    """The changes by state group, each group in alphanumeric order. A state not listed goes after the others."""
+    rank = {state: n for n, state in enumerate(GROUP_ORDER)}
+    ordered = sorted(changes, key=lambda c: (rank.get(c["state"], len(rank)), natural(c["change"])))
+    return {c["change"]: c for c in ordered}
+
+
 def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optional[str]:
     """Returns the picked change."""
-    changes = {c["change"]: c for c in roadmap["changes"]}
+    changes = grouped(roadmap["changes"])
     if not changes:
         st.caption("No changes yet.")
         return None
     st.caption("  ".join(f"{CHANGE_EMOJI[state]} {text}" for state, text in STATE_TEXT.items()))
     left, right = st.columns([1, 4])
+    active = frozenset(n for n, c in changes.items() if c["state"] == "active")
     with left:
-        name = pick("changes", repo, {n: CHANGE_EMOJI.get(c["state"], "") for n, c in changes.items()})
+        name = pick("changes", repo, {n: CHANGE_EMOJI.get(c["state"], "") for n, c in changes.items()}, active)
+    # in the list's order, which is the order they are applied in
+    st.session_state["batch_ticked"] = [n for n in changes if n in active and st.session_state.get(tick_key(n))]
     with right:
         change = changes[name]
         row = item_row(change)
@@ -166,8 +197,24 @@ def open_view(repo: str) -> None:
     st.query_params.update({"repo": repo, "view": st.session_state["roadmap_view"]})
 
 
-def sidebar(client: ApiClient) -> tuple[str, bool, bool, str]:
-    """(repo, refresh clicked, snapshot clicked, snapshot name). The repo is '' until a registered one is chosen."""
+def ask_snapshot() -> None:
+    st.session_state["snapshot_asked"] = True  # runs before the page does, so the main panel saves first and then reads
+
+
+def snapshot_form(repo: str) -> None:
+    """Rarely used, so it sits at the bottom of the sidebar."""
+    st.divider()
+    with st.form("snapshot", border=False):
+        field, button = st.columns([4, 1], vertical_alignment="bottom")
+        with field:
+            st.text_input("Snapshot name", key="roadmap_snapshot_name", placeholder="mvp-1",
+                          help="Keeps a dated copy in openspec/roadmaps/. It is never overwritten.")
+        with button:
+            st.form_submit_button("\U0001F4F7", key="roadmap_snapshot", disabled=not repo, help="Snapshot", on_click=ask_snapshot)
+
+
+def sidebar(client: ApiClient) -> tuple[str, bool]:
+    """(repo, refresh clicked). The repo is '' until a registered one is chosen."""
     st.subheader("OpenSpec Console")
     title, button = st.columns([4, 1], vertical_alignment="center")  # a widget's own label cannot hold a button
     with title:
@@ -192,26 +239,21 @@ def sidebar(client: ApiClient) -> tuple[str, bool, bool, str]:
     with button:
         refresh = st.button("\U0001F504", key="roadmap_refresh", disabled=not repo,
                             help="Rebuild this repo's roadmap (writes openspec/roadmap.graph.yaml)")
-    with st.form("snapshot", border=False):
-        field, button = st.columns([4, 1], vertical_alignment="bottom")
-        with field:
-            name = st.text_input("Snapshot name", key="roadmap_snapshot_name", placeholder="mvp-1",
-                                 help="Keeps a dated copy in openspec/roadmaps/. It is never overwritten.")
-        with button:
-            save = st.form_submit_button("\U0001F4F7", key="roadmap_snapshot", disabled=not repo, help="Snapshot")
     st.session_state["roadmap_view"] = current_view()  # the URL decides what is shown; the dropdown changes the URL
     st.selectbox("View", list(VIEWS), format_func=VIEWS.get, key="roadmap_view", on_change=open_view, args=(repo,),
                  disabled=not repo)
-    return repo, refresh, save, name.strip()
+    return repo, refresh
 
 
-def content(client: ApiClient, repo: str, refresh: bool, save: bool, snapshot_name: str) -> Optional[str]:
+def content(client: ApiClient, repo: str, refresh: bool) -> Optional[str]:
     """The main area. Returns the change picked in it, if any."""
+    save = st.session_state.pop("snapshot_asked", False)
     try:  # actions first, so what is read below is already up to date
         if refresh:
             client.refresh_roadmap(repo)
         if save:
-            st.success(f"Snapshot saved to {client.snapshot_roadmap(repo, snapshot_name)['snapshot']}")
+            name = st.session_state.get("roadmap_snapshot_name", "").strip()
+            st.success(f"Snapshot saved to {client.snapshot_roadmap(repo, name)['snapshot']}")
     except ApiError as e:
         st.error(e.message, title="The roadmap was not saved")
 
@@ -243,7 +285,7 @@ def render() -> None:
     st.html(LINK_STYLE)
     try:
         with st.sidebar:
-            repo, refresh, save, snapshot_name = sidebar(client)
+            repo, refresh = sidebar(client)
     except ApiError as e:
         st.error(e.message, title="Cannot list repos")
         return
@@ -254,11 +296,13 @@ def render() -> None:
         else:
             st.info("No repo is registered. Run `graph-store register <folder>`.")
         return
-    change = content(client, repo, refresh, save, snapshot_name)
+    change = content(client, repo, refresh)
     if "repo" in st.query_params:
         st.session_state["console_place"] = st.query_params.to_dict()
+    ticked = st.session_state.get("batch_ticked", []) if current_view() == "changes" else []
     with st.sidebar:
-        show_chat(client, repo, change)
+        show_chat(client, repo, change, ticked)
+        snapshot_form(repo)
 
 
 render()

@@ -1,6 +1,8 @@
 """The chat in the Console's sidebar. Presentation only: the engine owns the conversation, the turn and every rule.
 
-While a turn runs, the transcript polls the engine; when it ends the whole page reruns, so the documents are read again.
+The transcript polls the engine: every second while a turn runs, every 5 seconds otherwise. The page keeps the messages it
+has and asks only for those after the last. When something changed that the page is not showing (a turn, a request, Accept All
+or a conversation started in another tab, or a turn ending) the whole page reruns; otherwise it is left alone.
 """
 
 import json
@@ -146,17 +148,51 @@ def show_question(client: ApiClient, repo: str, item: dict[str, Any]) -> None:
             reply(client, repo, item["id"], answers=answers)
 
 
-def transcript(client: ApiClient, repo: str, change: Optional[str], was_running: bool) -> None:
+IDLE_POLL, RUNNING_POLL = 5.0, 1.0
+
+
+def chat_view(client: ApiClient, repo: str, change: Optional[str]) -> dict[str, Any]:
+    """The chat view with every message of the conversation. Earlier messages come from this session's copy; only the ones
+    after the last are fetched, and a different conversation starts over."""
+    key = f"chat_events_{repo}"
+    kept = st.session_state.get(key) or {"session": None, "events": []}
+    last = kept["events"][-1]["seq"] if kept["events"] else -1
+    view = client.chat(repo, change, after=last)
+    if view["session"] != kept["session"]:
+        kept = {"session": view["session"], "events": []}
+        if last != -1:
+            view = client.chat(repo, change)  # the first fetch skipped the start of a new conversation
+    kept["events"] = [*kept["events"], *view["events"]]
+    st.session_state[key] = kept
+    return {**view, "events": kept["events"]}
+
+
+def summary(view: dict[str, Any]) -> dict[str, Any]:
+    return {"session": view["session"], "last_seq": view.get("last_seq", -1), "running": view["running"],
+            "accept_all": view.get("accept_all"), "pending": [p["id"] for p in view["pending"]]}
+
+
+def changed(seen: dict[str, Any], now: dict[str, Any]) -> bool:
+    """Whether the page is out of date. A running turn redraws its own transcript, so only what lies outside it counts."""
+    keys = ("session", "running", "accept_all") if seen["running"] else tuple(seen)
+    return any(seen[k] != now[k] for k in keys)
+
+
+def transcript(client: ApiClient, repo: str, change: Optional[str]) -> None:
     try:
-        view = client.chat(repo, change)
+        view = chat_view(client, repo, change)
     except ApiError as e:
         st.error(e.message, title="Cannot read the chat")
         return
-    if was_running and not view["running"]:
-        st.rerun(scope="app")  # the turn has ended: read the documents again
+    seen = st.session_state.get(f"chat_seen_{repo}")
+    if seen and changed(seen, summary(view)):
+        st.rerun(scope="app")  # something happened elsewhere or the turn ended: draw the page again
     st.markdown(f"**{change or 'No change selected'}** · phase: {view['phase']}")
+    if "last_seq" not in view:  # the page takes new code at once; the engine only when restarted
+        st.warning("The engine is older than this page. Restart `openspec-ui serve` when no turn is running.")
     if view["warning"]:
         st.warning(view["warning"])
+    show_queue(view.get("queue"))
     with st.container(height=420, key="chat_log", autoscroll=True):
         if not view["events"]:
             st.caption("Ask about the repo, or type a skill such as `/openspec-explore`.")
@@ -183,13 +219,38 @@ def set_accept_all(client: ApiClient, repo: str) -> None:
         st.session_state["chat_error"] = e.message
 
 
-def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict[str, Any], ready: bool) -> None:
-    """The workflow buttons, the one that fits the phase highlighted. `ready`: a turn can start."""
+QUEUE_MARK = {"waiting": "waiting", "running": "running", "done": "done", "failed": "failed", "stopped": "stopped",
+              "not_run": "not run"}
+
+
+def show_queue(queue: Optional[dict[str, Any]]) -> None:
+    """Progress of Apply on several changes, and where it ended."""
+    if not queue:
+        return
+    if queue["active"]:
+        current = next((i["change"] for i in queue["items"] if i["state"] == "running"), "")
+        st.markdown(f"**Applying {queue['position']} of {queue['total']}:** {current}")
+    else:
+        st.markdown(f"**Apply of {queue['total']} changes ended.** {queue['reason'] or ''}".strip())
+    st.caption(" | ".join(f"{i['change']}: {QUEUE_MARK.get(i['state'], i['state'])}" for i in queue["items"]))
+
+
+BATCH_WAITS = "Accept All is off, so the queue will wait at each permission request and question."
+
+
+def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict[str, Any], ready: bool,
+                 ticked: Optional[list[str]] = None) -> None:
+    """The workflow buttons, the one that fits the phase highlighted. `ready`: a turn can start. `ticked`: the in-progress
+    changes ticked in the list, in list order; two or more make Apply apply them one after another."""
     *steps, save = view["actions"]
+    ticked = ticked or []
+    batch = len(ticked) >= 2
     clicked, name = None, None
     for column, action in zip(st.container(key="actions").columns(len(steps), gap="xxsmall"), steps):
-        if column.button(action["label"], key=f"act_{action['id']}", help=action["hint"], width="stretch",
-                         disabled=not (ready and action["enabled"]), type="primary" if action["suggested"] else "secondary"):
+        together = batch and action["id"] == "apply"
+        hint = f"Apply {len(ticked)} changes one after another, in a new conversation each: {', '.join(ticked)}" if together else action["hint"]
+        if column.button(action["label"], key=f"act_{action['id']}", help=hint, width="stretch",
+                         disabled=not (ready and (action["enabled"] or together)), type="primary" if action["suggested"] else "secondary"):
             clicked = action["id"]
     left, right = st.container(key="extras").columns([10, 11], gap="xxsmall", vertical_alignment="center")
     with left.popover(save["label"], help=save["hint"], disabled=not (ready and save["enabled"]), width="stretch"):
@@ -205,27 +266,33 @@ def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict
         st.caption("Restart `openspec-ui serve` to use Accept All.")
     elif view["accept_all"]:
         st.warning("Accept All is on: commands run without asking, unless they look destructive.")
+    elif batch:
+        st.caption(BATCH_WAITS)
     if clicked:
         try:
-            client.chat_action(repo, clicked, change, name)
+            if clicked == "apply" and batch:
+                client.chat_batch(repo, ticked)
+            else:
+                client.chat_action(repo, clicked, change, name)
         except ApiError as e:
             st.session_state["chat_error"] = e.message
         st.rerun()
 
 
-def show_chat(client: ApiClient, repo: str, change: Optional[str]) -> None:
+def show_chat(client: ApiClient, repo: str, change: Optional[str], ticked: Optional[list[str]] = None) -> None:
     """Call inside `with st.sidebar`."""
     try:
-        view = client.chat(repo, change)
+        view = chat_view(client, repo, change)
     except ApiError as e:
         st.error(e.message, title="Cannot read the chat")
         return
     running = view["running"]
+    st.session_state[f"chat_seen_{repo}"] = summary(view)
     if message := st.session_state.pop("chat_error", None):
         st.error(message)
     available = bool(view["path"]) and not view["missing"]
-    show_actions(client, repo, change, view, available and not running)
-    st.fragment(run_every=1.0 if running else None)(transcript)(client, repo, change, running)
+    show_actions(client, repo, change, view, available and not running, ticked)
+    st.fragment(run_every=RUNNING_POLL if running else IDLE_POLL)(transcript)(client, repo, change)
     if not available:
         st.info(f"`{repo}` is registered, but where its code is has not been recorded, so the chat is off. "
                 f"Run `graph-store register <path to the {repo} code>`.")

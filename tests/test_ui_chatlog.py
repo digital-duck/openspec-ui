@@ -140,3 +140,17 @@ def test_the_change_options_follow_the_repo(world):
     assert at.selectbox(key="log_change").value == "All" and "1 conversation," in text(at) and not at.exception
     at.selectbox(key="log_repo").set_value("All").run()
     assert at.selectbox(key="log_change").options == ["All", "add-x", "add-y"]
+
+
+def test_each_turn_shows_its_own_model_and_an_older_turn_none(world):
+    repo, client = world
+    s = record(repo, "gone", [
+        ("user", {"text": "one", "change": None, "phase": "explore"}),
+        ("finished", {"status": "done", "duration_ms": 1000, "usage": None, "model": "claude-opus-9"}),
+        ("user", {"text": "two", "change": None, "phase": "explore"}),
+        ("finished", {"status": "done", "duration_ms": 1000, "usage": None, "model": "claude-haiku-9"}),
+        ("user", {"text": "three", "change": None, "phase": "explore"}),
+        ("finished", {"status": "done", "duration_ms": 1000, "usage": None})])
+    captions = [c.value for c in open_log(client, session=str(s.id)).caption if c.value.startswith("Turn ")]
+    assert "model `claude-opus-9`" in captions[0] and "model `claude-haiku-9`" in captions[1]
+    assert "model" not in captions[2]

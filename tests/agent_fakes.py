@@ -1,6 +1,6 @@
 """Stand-ins for Claude Code: a `claude` command and a `claude_agent_sdk` module that play the same script.
 
-The script is a list of steps: {"say": text}, {"tool": name, "input": {...}} (asked about unless "allowed"), {"env": NAME},
+The script is a list of steps: {"say": text}, {"model": name} (what later messages report),  {"tool": name, "input": {...}} (asked about unless "allowed"), {"env": NAME},
 {"hang": true}. The result carries usage unless "no_usage" is among them. A tool that is allowed is noted in `ran`.
 """
 import asyncio
@@ -29,10 +29,12 @@ def rpc(i, method, params):
 rpc(1, "initialize", {"protocolVersion": "2025-06-18"})
 assert rpc(2, "tools/list", {})["tools"][0]["name"] == "ask"
 out({"type": "system", "subtype": "init"})
-denials, n = [], 2
+denials, n, model = [], 2, {}
 for step in steps:
-    if "say" in step:
-        out({"type": "assistant", "message": {"content": [{"type": "text", "text": step["say"]}]}})
+    if "model" in step:
+        model = {"model": step["model"]}
+    elif "say" in step:
+        out({"type": "assistant", "message": {"content": [{"type": "text", "text": step["say"]}], **model}})
     elif "env" in step:
         out({"type": "assistant", "message": {"content": [{"type": "text", "text": step["env"] + "=" + os.environ.get(step["env"], "")}]}})
     elif "hang" in step:
@@ -83,6 +85,7 @@ def sdk_module(base: Path) -> types.ModuleType:
     @dataclass
     class AssistantMessage:
         content: list
+        model: str | None = None
 
     @dataclass
     class ResultMessage:
@@ -126,12 +129,14 @@ def sdk_module(base: Path) -> types.ModuleType:
 
             steps = json.loads((base / "script.json").read_text())
             session = self.options.resume or "s-1"
-            denials = []
+            denials, model = [], None
             for step in steps:
                 if self.stopped.is_set():
                     break
-                if "say" in step:
-                    yield AssistantMessage([TextBlock(step["say"])])
+                if "model" in step:
+                    model = step["model"]
+                elif "say" in step:
+                    yield AssistantMessage([TextBlock(step["say"])], model)
                 elif "env" in step:
                     yield AssistantMessage([TextBlock(step["env"] + "=" + os.environ.get(step["env"], ""))])
                 elif "hang" in step:

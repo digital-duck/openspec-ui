@@ -1,7 +1,7 @@
 """The chat runner interface, what every runner shares, and a scripted fake for tests.
 
 A turn yields `AgentEvent`s and ends with exactly one FINISHED event whose data has `status` (done | error | stopped),
-`session_id`, `usage` (token counts, or None) and `duration_ms` (or None). Anything that needs the user goes through the
+`session_id`, `usage` (token counts, or None), `duration_ms` (or None) and, when the agent reported one, `model`. Anything that needs the user goes through the
 `ask` callback, which returns only when they have answered; a runner never lets a tool run without that answer.
 """
 
@@ -34,6 +34,8 @@ class TurnRequest:
     session_id: Optional[str] = None
     add_dirs: Sequence[Path] = ()
     system_prompt: str = SYSTEM_PROMPT
+    model: Optional[str] = None  # only what the user chose; None passes no option and leaves it to the agent
+    effort: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -86,9 +88,17 @@ def usage_of(raw: Any) -> Optional[dict[str, Optional[int]]]:
     return found if any(v is not None for v in found.values()) else None
 
 
-def finished(status: str, session_id: Optional[str], usage: Any = None, duration_ms: Optional[int] = None) -> AgentEvent:
-    return AgentEvent(EventKind.FINISHED, {"status": status, "session_id": session_id, "usage": usage_of(usage),
-                                           "duration_ms": duration_ms})
+def reported_model(name: Any) -> Optional[str]:
+    """The model name an agent reported, or None for none or a placeholder such as `<synthetic>`."""
+    return name if isinstance(name, str) and name and not name.startswith("<") else None
+
+
+def finished(status: str, session_id: Optional[str], usage: Any = None, duration_ms: Optional[int] = None,
+             model: Optional[str] = None) -> AgentEvent:
+    data = {"status": status, "session_id": session_id, "usage": usage_of(usage), "duration_ms": duration_ms}
+    if model:
+        data["model"] = model  # the one the agent reported using; absent when it reported none
+    return AgentEvent(EventKind.FINISHED, data)
 
 
 def refused_events(denials: Any) -> list[AgentEvent]:
@@ -114,20 +124,20 @@ class FakeAgent:
         self.stopped = False
         steps = self.turns.pop(0) if self.turns else []
         session = request.session_id or f"fake-{len(self.calls)}"
-        usage = None
+        usage = model = None
         for step in steps:
             if self.stopped:
                 break
             if isinstance(step, AgentEvent):
                 if step.kind is EventKind.FINISHED:
-                    usage = step.data.get("usage")
+                    usage, model = step.data.get("usage"), step.data.get("model")
                     continue
                 yield step
             elif callable(step):
                 step(request.cwd)
             else:
                 self.replies.append(await ask(step[1], step[2]))
-        yield finished("stopped" if self.stopped else "done", session, usage)
+        yield finished("stopped" if self.stopped else "done", session, usage, model=model)
 
     async def cancel(self) -> None:
         self.stopped = True

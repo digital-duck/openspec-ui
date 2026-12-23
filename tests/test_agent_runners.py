@@ -178,3 +178,39 @@ def test_the_runner_setting(tmp_path, monkeypatch):
         make_runner(Settings(runner="sdk"))
     with pytest.raises(RunnerUnavailable, match="'cli' or 'sdk'"):
         make_runner(Settings(runner="other"))
+
+
+# --- model and effort (the Settings page)
+
+def chosen(world):
+    """(model, effort) the agent was started with; None where no option was passed."""
+    if world.kind == "cli":
+        argv = json.loads((world.base / "call.json").read_text())["argv"]
+        return tuple(argv[argv.index(f"--{name}") + 1] if f"--{name}" in argv else None for name in ("model", "effort"))
+    options = sdk_calls(world)[-1]["options"]
+    return getattr(options, "model", None), getattr(options, "effort", None)
+
+
+def sdk_calls(world):
+    return sys.modules["claude_agent_sdk"].calls
+
+
+def test_model_and_effort_are_passed_only_when_set(world):
+    turn(world, [{"say": "x"}])
+    assert chosen(world) == (None, None)
+    request = world.turn_request()
+    from dataclasses import replace
+    turn(world, [{"say": "x"}], request=replace(request, model="opus"))
+    assert chosen(world) == ("opus", None)
+    turn(world, [{"say": "x"}], request=replace(request, model="claude-x-1", effort="high"))
+    assert chosen(world) == ("claude-x-1", "high")
+
+
+def test_the_model_the_agent_reported_is_on_the_finished_event(world):
+    events, _ = turn(world, [{"model": "claude-opus-9"}, {"say": "x"}])
+    assert events[-1].data["model"] == "claude-opus-9"
+
+
+def test_no_reported_model_leaves_it_out(world):
+    events, _ = turn(world, [{"say": "x"}])
+    assert "model" not in events[-1].data

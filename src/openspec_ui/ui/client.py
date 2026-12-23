@@ -6,14 +6,7 @@ from typing import Any, Optional
 
 import httpx
 
-
-class ApiError(Exception):
-    """A request failed. `message` is safe to show to the user as-is."""
-
-    def __init__(self, message: str, status: Optional[int] = None) -> None:
-        super().__init__(message)
-        self.message = message
-        self.status = status
+from openspec_ui.ui.errors import ApiError  # noqa: F401 - the pages import it from here
 
 
 class ApiClient:
@@ -53,9 +46,18 @@ class ApiClient:
     def snapshot_roadmap(self, repo: str, name: str) -> dict:
         return self._call("POST", "/roadmap/snapshot", json={"repo": repo, "name": name})
 
+    # the Settings page
+    def settings(self) -> dict:
+        return self._call("GET", "/settings")
+
+    def save_settings(self, **changes: Any) -> dict:
+        """Set the given settings; None puts one back to its default."""
+        return self._call("PUT", "/settings", json=changes)
+
     # the Console's chat
-    def chat(self, repo: str, change: Optional[str] = None) -> dict:
-        return self._call("GET", "/chat", params={"repo": repo} | ({"change": change} if change else {}))
+    def chat(self, repo: str, change: Optional[str] = None, after: int = -1) -> dict:
+        """The chat view; `events` are those after the given number."""
+        return self._call("GET", "/chat", params={"repo": repo, "after": after} | ({"change": change} if change else {}))
 
     def chat_send(self, repo: str, message: str, change: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/send", json={"repo": repo, "message": message, "change": change})

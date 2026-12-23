@@ -149,14 +149,15 @@ def turns(events: list[ChatEvent]) -> list[dict[str, Any]]:
         if e.kind == "user" or not out:
             out.append({"at": _aware(e.created_at).isoformat(), "text": data.get("text") if e.kind == "user" else None,
                         "change": data.get("change"), "phase": data.get("phase"), "finished": False, "status": None,
-                        "duration_ms": None, "usage": None, "messages": [], "actions": [],
+                        "duration_ms": None, "usage": None, "model": None, "messages": [], "actions": [],
                         "counts": {"actions": 0, "denied": 0, "refused": 0, "auto": 0}})
             asked.clear()
             if e.kind == "user":
                 continue
         turn, counts = out[-1], out[-1]["counts"]
         if e.kind == "finished":
-            turn.update(finished=True, status=data.get("status"), duration_ms=data.get("duration_ms"), usage=data.get("usage"))
+            turn.update(finished=True, status=data.get("status"), duration_ms=data.get("duration_ms"), usage=data.get("usage"),
+                        model=data.get("model"))
         elif e.kind in ("message", "error", "warning"):
             turn["messages"].append({"kind": e.kind, "text": str(data.get("text") or data.get("reason") or "")})
         elif e.kind == "question":

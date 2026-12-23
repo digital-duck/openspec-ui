@@ -93,6 +93,8 @@ def show_input(inp: dict[str, Any]) -> None:
 def show_turn(number: int, turn: dict[str, Any]) -> None:
     with st.container(border=True):
         parts = [f"Turn {number}", when(turn["at"]), tag(turn["change"] or "no change"), f"phase {tag(turn['phase'] or '?')}"]
+        if turn.get("model"):
+            parts.append(f"model {tag(turn['model'])}")
         if turn["finished"]:
             parts.append(STATUS.get(turn["status"], "Failed") + (f" in {turn['duration_ms'] / 1000:.0f}s" if turn["duration_ms"] is not None else ""))
             parts.append(tokens(turn["usage"]) or "no token counts reported")
