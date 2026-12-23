@@ -56,6 +56,47 @@ def show_event(event: dict[str, Any]) -> None:
         st.caption(f"{word} in {seconds:.0f}s")
 
 
+# the text reaches the script as data, never as part of the page, so nothing in a reply can run
+COPY_HTML = '<button type="button" title="Copy this reply (markdown)">\U0001F4CB Copy reply</button>'
+COPY_CSS = """button { font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; border-radius: 0.5rem;
+  color: var(--st-primary-color); border: 1.5px solid var(--st-primary-color); padding: 0.3rem 0.9rem;
+  background: color-mix(in srgb, var(--st-primary-color) 8%, transparent); }
+button:hover, button:focus-visible { background: var(--st-primary-color); color: #fff; }"""
+COPY_JS = """export default function ({ data, parentElement }) {
+  const button = parentElement.querySelector("button");
+  button.onclick = async () => {
+    try { await navigator.clipboard.writeText(data.text); button.textContent = "Copied"; }
+    catch { button.textContent = "Copy failed"; }
+    setTimeout(() => { button.textContent = "\\u{1F4CB} Copy reply"; }, 1500);
+  };
+}"""
+
+
+def replies(events: list[dict[str, Any]], running: bool) -> dict[int, str]:
+    """Each turn's reply, keyed by the seq of its last event; a turn still running has none yet."""
+    out: dict[int, str] = {}
+    said: list[str] = []
+    last = None
+    for event in events:
+        if event["kind"] == "user" and said:  # the turn before never finished
+            out[last] = "\n\n".join(said)
+            said = []
+        if event["kind"] == "message":
+            said.append(event["data"]["text"])
+        last = event["seq"]
+        if event["kind"] == "finished" and said:
+            out[last] = "\n\n".join(said)
+            said = []
+    if said and not running:
+        out[last] = "\n\n".join(said)
+    return out
+
+
+def copy_button(text: str, key: str) -> None:
+    component = st.components.v2.component("copy_reply", html=COPY_HTML, css=COPY_CSS, js=COPY_JS)
+    component(data={"text": text}, key=key)
+
+
 def reply(client: ApiClient, repo: str, ask_id: str, **answer: Any) -> None:
     try:
         client.chat_answer(repo, ask_id, **answer)
@@ -119,8 +160,11 @@ def transcript(client: ApiClient, repo: str, change: Optional[str], was_running:
     with st.container(height=420, key="chat_log", autoscroll=True):
         if not view["events"]:
             st.caption("Ask about the repo, or type a skill such as `/openspec-explore`.")
+        answered = replies(view["events"], view["running"])
         for event in view["events"]:
             show_event(event)
+            if event["seq"] in answered:
+                copy_button(answered[event["seq"]], f"copy_{view['session']}_{event['seq']}")
     for item in view["pending"]:
         (show_question if item["kind"] == "question" else show_permission)(client, repo, item)
     if view["running"] and not view["pending"]:

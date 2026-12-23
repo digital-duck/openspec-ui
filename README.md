@@ -8,8 +8,7 @@ Status: v1 proof of concept, single-user and local only.
 
 - **What it records:** the chat's messages, the agent's actions, your permission answers, and each turn's time and token counts.
   The **Chat Log** page reads it back.
-- **What it does not do:** it has no required approval of a proposal or design; no workflow step blocks another. The
-  [older gated workflow](#older-gated-workflow), which does, is still in the CLI and API but has no page.
+- **What it does not do:** it has no required approval of a proposal or design; no workflow step blocks another.
 
 ![OpenSpec Console: repo controls, workflow buttons and the chat with Claude Code on the left, a change's task list on the right](docs/images/OpenSpec-UI-2026-12-22.png)
 
@@ -39,9 +38,7 @@ Set via environment variables (all optional), in the shell that runs the engine:
 | `OPENSPEC_UI_BIND_PORT` | `8000` | API port |
 | `OPENSPEC_UI_API_URL` | from host and port | Where the page reaches the engine |
 | `OPENSPEC_UI_USER_ID`, `OPENSPEC_UI_WORKSPACE_ID` | `local`, `default` | Stored on every record |
-| `OPENSPEC_UI_TARGET_REPO` | `.` | Gated workflow only: repository the agent works on |
-| `OPENSPEC_UI_WORKTREE_DIR` | `~/.local/share/openspec-ui/worktrees` | Gated workflow only: where each run's worktree goes |
-| `OPENSPEC_UI_TEST_COMMAND` | `pytest` | Gated workflow only: command run for test evidence |
+| `OPENSPEC_UI_WORKTREE_DIR` | `~/openspec/worktree` | Where worktrees live; `graph-store` clones repos there too |
 
 The database holds your messages, the agent's replies and the commands and file contents it asked to use. Keep it private and
 out of git.
@@ -114,6 +111,7 @@ which) can be browsed, but its chat is off.
   `DELETE`/`DROP`/`TRUNCATE`, `rmtree` and the like. The check reads the command's text, so **it can miss things**: a
   script or program the agent runs can delete files without any of those words. Calls your settings already allow are
   never asked about, destructive or not.
+- **Copy** under each finished turn puts the agent's reply on the clipboard as markdown.
 - **Stop** ends the turn (it does not pause it) and denies what was waiting. Files already changed stay changed; send another
   message to go on. Each repo keeps one conversation, also across engine restarts, until
   **New conversation**. A restart denies what was waiting.
@@ -121,8 +119,7 @@ which) can be browsed, but its chat is off.
   hold hidden reasoning or command output. After each turn the page is refreshed, which rewrites `roadmap.graph.yaml`.
 - **Chat Log** (the second page, linked at the top of the sidebar) keeps its filters and list in the sidebar. It lists every recorded conversation, open or closed and also of repos that are
   no longer registered, newest activity first. Filter by repo, change and the date from which there was activity, and search
-  (ignoring case) what you sent, the agent's replies and questions, errors, and the commands and file paths of its actions;
-  matching lines show under the conversation. Pick one to read it turn by turn: the time, change and phase, how it ended, the
+  (ignoring case) what you sent, the agent's replies and questions, errors, and the commands and file paths of its actions. Pick one to read it turn by turn: the time, change and phase, how it ended, the
   duration and the reported token counts. Each turn's actions and permission answers are collapsed, with their number and the
   number denied, refused and accepted automatically visible; open them to see each command in full. The page only reads, so
   it changes nothing and a running turn goes on. Command output and hidden reasoning are not recorded, so they are not there.
@@ -137,19 +134,7 @@ pip install -e '.[sdk]'
 OPENSPEC_UI_RUNNER=sdk openspec-ui serve
 ```
 
-## Older gated workflow
+## Demo without the agent
 
-The first version ran one change at a time through required human decisions, in a separate git worktree. It is still in the CLI
-and API, walked through in `docs/DEV/demo-script.md`, and is planned for removal (change `retire-gated-workflow`).
-
-```bash
-openspec-ui new <change> --intent "..."   # start a run (creates an isolated git worktree)
-openspec-ui advance <run>                  # agent works until the next human checkpoint
-openspec-ui decide <run> <gate> approve|request_changes --comment "..."
-openspec-ui answer <run> "..."             # reply to an agent question
-openspec-ui runs                           # list runs; also status, trace, reindex
-openspec-ui serve --demo                   # engine with a scripted demo agent (no API calls)
-```
-
-Gates: `proposal`, `design`, `tasks`, `before_apply`, `after_tests`. Every decision is committed as a file under
-`openspec/changes/<change>/decisions/` on the run's branch; the database is only an index.
+`openspec-ui serve --demo` starts the engine with a scripted chat that answers every message with a fixed reply and makes no
+API calls, so the pages can be looked at without signing in to Claude Code.

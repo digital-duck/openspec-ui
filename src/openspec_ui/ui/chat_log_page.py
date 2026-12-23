@@ -59,8 +59,6 @@ def show_list(client: ApiClient, found: dict[str, Any], picked: Optional[str]) -
             label += " | closed"
         st.page_link("chat_log_page.py", label=selected(label) if s["id"] == picked else label,
                      query_params={"session": s["id"]}, width="stretch")
-        for match in s["matches"]:
-            st.caption(tag(match["line"]))
 
 
 def show_actions(turn: dict[str, Any]) -> None:

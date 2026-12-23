@@ -7,20 +7,19 @@ from fastapi.testclient import TestClient
 from sqlmodel import SQLModel
 
 import roadmap_stub as stub
-from helpers import happy_runner, make_target_repo, settings_for
+from helpers import settings_for
 from openspec_ui.api import create_app
 from openspec_ui.config import load_settings
 from openspec_ui.db.repository import SqlRepository
 from openspec_ui.db.session import make_engine
-from openspec_ui.engine import Engine
 from openspec_ui.roadmap import RoadmapError, RoadmapTool
 
 
 def make_client(tmp_path, binary):
-    settings = replace(settings_for(tmp_path, make_target_repo(tmp_path)), graph_store_binary=binary)
+    settings = replace(settings_for(tmp_path), graph_store_binary=binary)
     db = make_engine(settings)
     SQLModel.metadata.create_all(db)
-    return TestClient(create_app(Engine(SqlRepository(db), settings, happy_runner)))
+    return TestClient(create_app(SqlRepository(db), settings))
 
 
 @pytest.fixture

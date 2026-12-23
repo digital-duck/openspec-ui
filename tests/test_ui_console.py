@@ -11,11 +11,10 @@ from streamlit.testing.v1 import AppTest
 
 import chat_helpers as h
 import roadmap_stub as stub
-from helpers import happy_runner, make_target_repo, settings_for
+from helpers import settings_for
 from openspec_ui.api import create_app
 from openspec_ui.db.repository import SqlRepository
 from openspec_ui.db.session import make_engine
-from openspec_ui.engine import Engine
 from openspec_ui.ui.client import ApiClient
 
 APP = str(Path(__file__).parents[1] / "src" / "openspec_ui" / "ui" / "app.py")
@@ -31,10 +30,10 @@ def base(tmp_path):
 
 @pytest.fixture
 def client(tmp_path, base):
-    settings = replace(settings_for(tmp_path, make_target_repo(tmp_path)), graph_store_binary=stub.graph_store(base))
+    settings = replace(settings_for(tmp_path), graph_store_binary=stub.graph_store(base))
     db = make_engine(settings)
     SQLModel.metadata.create_all(db)
-    with TestClient(create_app(Engine(SqlRepository(db), settings, happy_runner))) as http:
+    with TestClient(create_app(SqlRepository(db), settings)) as http:
         yield ApiClient("http://engine.test", http=http)
 
 
@@ -422,3 +421,16 @@ def test_a_destructive_request_says_why_it_waits(make):
     finish(w, at)
     assert [r.allow for r in w.agent.replies] == [False]
 
+
+
+def test_each_turn_offers_its_reply_to_copy():
+    from openspec_ui.ui.chat_panel import replies
+
+    def events(*kinds):
+        return [{"seq": n, "kind": k, "data": {"text": f"t{n}"}} for n, k in enumerate(kinds)]
+
+    two = events("user", "message", "tool_call", "message", "finished", "user", "message")
+    assert replies(two, running=True) == {4: "t1\n\nt3"}  # nothing yet for the turn still running
+    assert replies(two, running=False) == {4: "t1\n\nt3", 6: "t6"}
+    assert replies(events("user", "message", "user", "finished"), running=False) == {1: "t1"}  # cut off, then silent
+    assert replies(events("user", "tool_call", "finished"), running=False) == {}

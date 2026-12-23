@@ -9,12 +9,11 @@ from sqlmodel import SQLModel
 from streamlit.testing.v1 import AppTest
 
 import roadmap_stub as stub
-from helpers import happy_runner, make_target_repo, settings_for
+from helpers import settings_for
 from openspec_ui.api import create_app
 from openspec_ui.db.models import ChatEvent, ChatSession
 from openspec_ui.db.repository import SqlRepository
 from openspec_ui.db.session import make_engine
-from openspec_ui.engine import Engine
 from openspec_ui.ui.client import ApiClient
 
 APP = str(Path(__file__).parents[1] / "src" / "openspec_ui" / "ui" / "app.py")
@@ -26,11 +25,11 @@ def world(tmp_path):
     folder = tmp_path / "stores"
     folder.mkdir()
     stub.make_store(folder)
-    settings = replace(settings_for(tmp_path, make_target_repo(tmp_path)), graph_store_binary=stub.graph_store(folder))
+    settings = replace(settings_for(tmp_path), graph_store_binary=stub.graph_store(folder))
     db = make_engine(settings)
     SQLModel.metadata.create_all(db)
     repo = SqlRepository(db)
-    with TestClient(create_app(Engine(repo, settings, happy_runner))) as http:
+    with TestClient(create_app(repo, settings)) as http:
         yield repo, ApiClient("http://engine.test", http=http)
 
 
@@ -83,7 +82,7 @@ def test_the_list_filters_and_the_empty_state(world):
     at.selectbox(key="log_repo").set_value("gone").run()
     assert "1 conversation," in text(at)
     at.text_input(key="log_q").input("FROBNICATE").run()
-    assert "pytest -q --frobnicate" in text(at)
+    assert "1 conversation," in text(at) and "frobnicate" not in text(at)  # the list stays links only
     at.text_input(key="log_q").input("nowhere").run()
     assert "Nothing matches these filters" in text(at)
 

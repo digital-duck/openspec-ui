@@ -1,1 +1,1 @@
-"""Agent execution: worktrees, the runner interface, and the Claude Code runner."""
+"""The typed events an agent turn produces."""

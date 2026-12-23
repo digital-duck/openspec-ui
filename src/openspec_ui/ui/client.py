@@ -37,46 +37,6 @@ class ApiClient:
             raise ApiError(str(detail), resp.status_code)
         return resp.json()
 
-    # runs
-    def runs(self) -> list[dict]:
-        return self._call("GET", "/runs")
-
-    def run(self, run_id: str) -> dict:
-        return self._call("GET", f"/runs/{run_id}")
-
-    def create_run(self, change_name: str, intent: Optional[str]) -> dict:
-        return self._call("POST", "/runs", json={"change_name": change_name, "intent": intent})
-
-    def advance(self, run_id: str) -> dict:
-        return self._call("POST", f"/runs/{run_id}/advance")
-
-    def cancel(self, run_id: str) -> dict:
-        return self._call("POST", f"/runs/{run_id}/cancel")
-
-    # decisions
-    def decide(self, run_id: str, gate: str, type: str, comment: Optional[str], user_id: Optional[str] = None) -> dict:
-        return self._call("POST", f"/runs/{run_id}/decisions",
-                          json={"gate": gate, "type": type, "comment": comment, "user_id": user_id})
-
-    def answer(self, run_id: str, answer: str, user_id: Optional[str] = None) -> dict:
-        return self._call("POST", f"/runs/{run_id}/answer", json={"answer": answer, "user_id": user_id})
-
-    def decisions(self, run_id: str) -> list[dict]:
-        return self._call("GET", f"/runs/{run_id}/decisions")
-
-    # review data
-    def trace(self, run_id: str) -> dict:
-        return self._call("GET", f"/runs/{run_id}/events")
-
-    def artifacts(self, run_id: str) -> list[dict]:
-        return self._call("GET", f"/runs/{run_id}/artifacts")
-
-    def diff(self, run_id: str) -> dict:
-        return self._call("GET", f"/runs/{run_id}/diff")
-
-    def evidence(self, run_id: str) -> list[dict]:
-        return self._call("GET", f"/runs/{run_id}/evidence")
-
     # roadmaps
     def roadmap_repos(self, fresh: bool = False) -> list[dict]:
         return self._call("GET", "/roadmap/repos", params={"fresh": True} if fresh else {})
@@ -105,6 +65,9 @@ class ApiClient:
 
     def chat_action(self, repo: str, action: str, change: Optional[str] = None, name: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/action", json={"repo": repo, "action": action, "change": change, "name": name})
+
+    def chat_batch(self, repo: str, changes: list[str]) -> dict:
+        return self._call("POST", "/chat/batch", json={"repo": repo, "changes": changes})
 
     def chat_answer(self, repo: str, ask_id: str, decision: Optional[str] = None,
                     answers: Optional[dict] = None) -> dict:

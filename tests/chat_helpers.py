@@ -6,13 +6,12 @@ from fastapi.testclient import TestClient
 from sqlmodel import SQLModel
 
 import roadmap_stub as stub
-from helpers import happy_runner, make_target_repo, settings_for
+from helpers import settings_for
 from openspec_ui.agent.base import FakeAgent
 from openspec_ui.api import create_app
 from openspec_ui.chat import ChatService
 from openspec_ui.db.repository import SqlRepository
 from openspec_ui.db.session import make_engine
-from openspec_ui.engine import Engine
 from openspec_ui.roadmap import RoadmapTool
 from openspec_ui.runner.events import AgentEvent, EventKind
 
@@ -30,7 +29,7 @@ class World:
         self.base = tmp_path / "stores"
         self.base.mkdir(exist_ok=True)
         stub.make_store(self.base)
-        self.settings = replace(settings_for(tmp_path, make_target_repo(tmp_path)), graph_store_binary=stub.graph_store(self.base))
+        self.settings = replace(settings_for(tmp_path), graph_store_binary=stub.graph_store(self.base))
         db = make_engine(self.settings)
         SQLModel.metadata.create_all(db)
         self.repo = SqlRepository(db)
@@ -42,7 +41,7 @@ class World:
         """A fresh engine on the same database and files; what was only in memory is gone."""
         roadmaps = RoadmapTool(self.settings.graph_store_binary)
         self.chat = ChatService(self.repo, self.settings, roadmaps, runner_factory=lambda: self.agent, sign_in=self.sign_in)
-        self.app = create_app(Engine(self.repo, self.settings, happy_runner), self.chat)
+        self.app = create_app(self.repo, self.settings, self.chat)
         self.http = TestClient(self.app)
         self.http.__enter__()  # one event loop for the whole test, so turns keep running between requests
 

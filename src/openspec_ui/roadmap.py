@@ -90,10 +90,10 @@ class RoadmapTool:
         # `--repo=value` keeps a value from ever being read as another option
         return self._exec([self.binary, "roadmap", f"--repo={repo}", *args])
 
-    def repos(self, target_repo: Path, fresh: bool = False) -> list[dict[str, Any]]:
-        """The registered stores for the picker. The default is the one whose code is the target repo, else the first with code."""
+    def repos(self, fresh: bool = False) -> list[dict[str, Any]]:
+        """The registered stores for the picker. The default is the one whose code is the folder the engine was started in, else the first with code."""
         stores = self.stores(fresh)
-        target = str(Path(target_repo).resolve())
+        target = str(Path.cwd().resolve())
         default = next((s["id"] for s in stores if s["path"] == target),
                        next((s["id"] for s in stores if s["path"] and not s["missing"]), None))
         return [{"value": s["id"], "label": s["id"], "path": s["path"], "missing": s["missing"], "default": s["id"] == default}
