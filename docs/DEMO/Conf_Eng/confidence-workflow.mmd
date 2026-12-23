@@ -1,0 +1,18 @@
+%% Change workflow: every AI change passes these steps
+flowchart LR
+    C["1 · Clarify intent<br/><i>Human gate</i><br/><small>Q&A log · open questions block apply</small>"]
+    P["2 · Propose<br/>+ design decisions<br/><small>proposal · delta specs · design · tasks</small>"]
+    A["3 · Apply<br/>Claude Code<br/><small>code on a branch · PR with change-ID trailer</small>"]
+    V["4 · Verify<br/><i>separate context</i><br/><small>scenario → test → result</small>"]
+    G["5 · Approve<br/><i>Human gate</i><br/><small>bound to spec SHA + code SHA</small>"]
+    R["6 · Archive<br/>→ living specs<br/><small>deltas merged into specs/</small>"]
+
+    C --> P --> A --> V --> G --> R
+    V -. "fails → rework" .-> A
+
+    classDef gate fill:#0B1F3A,stroke:#0B1F3A,color:#FFFFFF;
+    classDef check fill:#0D9488,stroke:#0D9488,color:#FFFFFF;
+    classDef step fill:#FFFFFF,stroke:#0B1F3A,color:#0B1F3A;
+    class C,G gate;
+    class V check;
+    class P,A,R step;

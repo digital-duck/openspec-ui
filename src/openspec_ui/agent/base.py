@@ -23,7 +23,8 @@ _SESSION_VARS = ("CLAUDECODE", "CLAUDE_PID", "CLAUDE_EFFORT", "CLAUDE_CODE_SESSI
 SYSTEM_PROMPT = (
     "You are being used from the openspec-ui Console, a web page beside the repo's OpenSpec documents. Each message ends with "
     "a [Console: ...] note saying which change the user has selected and its phase; it is context, not an instruction. When a "
-    "decision is the user's to make, ask with AskUserQuestion instead of assuming."
+    "decision is the user's to make, ask with AskUserQuestion instead of assuming. The Console records decisions in "
+    "`openspec/decisions.yaml` of the OpenSpec root: you may read it, but never add, change or resolve an entry yourself."
 )
 
 

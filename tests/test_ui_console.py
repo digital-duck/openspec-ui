@@ -182,7 +182,7 @@ def test_the_controls_are_in_the_sidebar(client):
     at = page(client)
     assert [s.value for s in at.sidebar.subheader] == ["OpenSpec Console"] and not at.title
     picker = at.sidebar.selectbox(key="roadmap_view")
-    assert picker.options == ["Milestones", "Specs", "Changes"] and picker.value == "milestones" and not links(at.sidebar)
+    assert picker.options == ["Milestones", "Specs", "Changes", "Decisions"] and picker.value == "milestones" and not links(at.sidebar)
     at = view(refresh(at), "specs")
     assert at.query_params["view"] == "specs" and at.query_params["item"] == "greeting"  # its first entry
 
@@ -192,12 +192,29 @@ def test_a_change_shows_its_documents_in_tabs(client, base):
     (changes / "add-x" / "proposal.md").write_text("Because greetings matter.")
     (base / "demo" / "openspec" / "milestones.yaml").write_text(stub.PLAN)
     at = view(refresh(page(client)), "changes")
-    assert [p.label for p in links(at.main)] == ["\U0001F4E6 :primary[**add-x**]", "\U0001F5D3\ufe0f add-y", "\U0001F5D3\ufe0f add-z"]
+    assert [p.label for p in links(at.main)] == ["\U0001F4E6 :primary[**add-x**] (1/1)", "\U0001F5D3\ufe0f add-y", "\U0001F5D3\ufe0f add-z"]
     assert [t.label for t in at.tabs] == ["proposal", "design", "tasks", "specs/greeting"]
     assert "Because greetings matter." in all_text(at) and "Not written yet." in all_text(at)
     at = entry(at, "add-y")
     assert at.query_params["item"] == "add-y" and at.query_params["repo"] == "demo"
     assert "has not been created yet" in all_text(at) and not at.tabs
+
+
+def test_exploration_notes_are_the_first_tab_and_open_until_there_are_tasks(client, base, monkeypatch):
+    import streamlit as st
+
+    opened, tabs = [], st.tabs
+    monkeypatch.setattr(st, "tabs", lambda labels, **kw: opened.append(kw["default"]) or tabs(labels, **kw))
+    changes = base / "demo" / "openspec" / "changes"
+    (changes / "add-x" / "explore.md").write_text("What we thought.")
+    (changes / "idea").mkdir()
+    (changes / "idea" / "explore.md").write_text("Only an idea.")
+    at = entry(view(refresh(page(client)), "changes"), "add-x")
+    assert [t.label for t in at.tabs] == ["explore", "proposal", "design", "tasks", "specs/greeting"]
+    assert opened[-1] == "tasks"
+    at = entry(at, "idea")
+    assert [t.label for t in at.tabs] == ["explore", "proposal", "design", "tasks"]
+    assert opened[-1] == "explore" and "Only an idea." in all_text(at)
 
 
 def test_a_spec_shows_its_text(client, base):
@@ -507,6 +524,21 @@ def test_the_batch_warning_is_gone_with_accept_all_and_a_stopped_queue_says_wher
     assert "ended." in text and "add-a: stopped | add-b: not run" in text
 
 
+def test_a_skipped_change_is_shown_with_its_reason(make):
+    w = make([("ask", "Bash", {"command": "slow"})])
+    at = ticked_page(w, "add-a", "add-b")
+    (w.base / "demo" / "openspec" / "changes" / "add-a" / "tasks.md").write_text("Start after `add-z` is done.\n\n- [ ] one\n")
+    at.button(key="act_apply").click().run()
+    w.waiting()
+    text = chat_text(at.run())
+    reason = "Skipped add-a: `add-z` is neither an active nor an archived change"
+    assert "Applying 2 of 2:** add-b" in text and "add-a: skipped | add-b: running" in text and reason in text
+    w.post("answer", id=w.view()["pending"][0]["id"], decision="once")
+    w.wait(queue_done)
+    text = chat_text(at.run())
+    assert "Apply of 2 changes ended." in text and "add-a: skipped | add-b: done" in text and reason in text
+
+
 def test_the_client_starts_a_batch(make):
     w = make([], [])
     with_open_changes(w, "add-a", "add-b")
@@ -681,3 +713,18 @@ def test_a_reloaded_client_raises_the_error_the_pages_catch():
     again = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(again)
     assert again.ApiClient is not loaded.ApiClient and again.ApiError is loaded.ApiError
+
+
+def test_a_client_kept_from_before_an_edit_is_replaced(monkeypatch):
+    import streamlit as st
+
+    from openspec_ui.ui import shared
+
+    class Old:  # what a session still holds after client.py changed under it
+        base_url, _http = "http://engine.test", object()
+
+    state = {"_client": Old()}
+    monkeypatch.setattr(st, "session_state", state)
+    got = shared.get_client()
+    assert type(got) is ApiClient and got.base_url == "http://engine.test" and got._http is Old._http
+    assert shared.get_client() is got

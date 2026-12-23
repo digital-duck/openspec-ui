@@ -19,6 +19,7 @@ from .app_settings import KEYS, SettingsError, agents
 from .chat import ChatBusy, ChatError, ChatService
 from .chatlog import ChatLog, LogError
 from .config import Settings
+from .decisions import DecisionError
 from .roadmap import RoadmapError, RoadmapTool
 
 
@@ -54,6 +55,28 @@ class ReplyIn(BaseModel):
     id: str
     decision: Optional[str] = None
     answers: Optional[dict[str, str]] = None
+
+
+class DecideIn(BaseModel):
+    repo: str
+    id: str
+    answers: Optional[dict[str, str]] = None
+
+
+class ApproveIn(BaseModel):
+    """One document; there is no approval of several."""
+
+    repo: str
+    change: str
+    document: str
+    fingerprint: str  # of the text the user saw
+
+
+class RequestChangeIn(BaseModel):
+    repo: str
+    change: str
+    document: str
+    comment: str
 
 
 class RepoIn(BaseModel):
@@ -108,6 +131,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     async def _log_error(_, exc: LogError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
+    @app.exception_handler(DecisionError)
     @app.exception_handler(SettingsError)
     @app.exception_handler(RunnerUnavailable)
     @app.exception_handler(RoadmapError)
@@ -124,8 +148,8 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
         return roadmaps.read(repo)
 
     @app.get("/roadmap/document")
-    def roadmap_document(repo: str, kind: str, name: str):
-        return roadmaps.documents(repo, kind, name)
+    async def roadmap_document(repo: str, kind: str, name: str):
+        return await chat.documents(repo, kind, name)
 
     @app.post("/roadmap/refresh")
     def refresh_roadmap(body: RepoIn):
@@ -167,6 +191,23 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     @app.post("/chat/new")
     async def chat_new(body: RepoIn):
         return chat.new_conversation(body.repo)
+
+    # decisions: kept in the repo's `openspec/decisions.yaml`
+    @app.get("/decisions")
+    async def get_decisions(repo: str):
+        return await chat.decisions(repo)
+
+    @app.post("/decisions/answer")
+    async def decide(body: DecideIn):
+        return await chat.decide(body.repo, body.id, body.answers)
+
+    @app.post("/decisions/approve", status_code=201)
+    async def approve(body: ApproveIn):
+        return await chat.approve(body.repo, body.change, body.document, body.fingerprint)
+
+    @app.post("/chat/request-change", status_code=202)
+    async def request_change(body: RequestChangeIn):
+        return await chat.request_change(body.repo, body.change, body.document, body.comment)
 
     # the Settings page: what is in force and where it comes from, and the choices the engine offers
     @app.get("/settings")

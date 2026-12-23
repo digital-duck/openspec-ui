@@ -41,6 +41,22 @@ def prompt(action: str, repo: str, root: Path, change: Optional[str], name: Opti
     return f"{command} {change} {store}"
 
 
+def change_request(repo: str, root: Path, change: str, document: str, path: str, comment: str) -> str:
+    """The text sent when the user asks for a change to one document. `path` is relative to `openspec/`."""
+    if not comment.strip():
+        raise ValueError("say what should change")
+    if change_state(root, change) != "open":
+        raise ValueError(f"{change} is not an open change")
+    return (f"/openspec-update-change {change} (store `{repo}`)\n\nChange requested to the {document} document "
+            f"(`openspec/{path}`):\n\n{comment.strip()}")
+
+
+def late_answer(entry: dict[str, Any], answers: dict[str, str]) -> str:
+    """The text that brings the agent an answer to a question its turn no longer waits for."""
+    lines = "\n".join(f"- {q['question']}\n  Answer: {answers[q['question']]}" for q in entry["questions"])
+    return f"My answer to what you asked earlier (it is recorded as decision `{entry['id']}`); go on from there:\n\n{lines}"
+
+
 def listed(repo: str, root: Path, change: Optional[str], phase: str, talked: bool) -> list[dict[str, Any]]:
     """The buttons in order: [{id, label, enabled, suggested, hint}]. The hint is what will be sent, or why not."""
     found = []

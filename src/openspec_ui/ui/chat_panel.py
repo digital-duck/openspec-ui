@@ -130,11 +130,13 @@ def show_permission(client: ApiClient, repo: str, item: dict[str, Any]) -> None:
                 reply(client, repo, item["id"], decision=decision)
 
 
-def show_question(client: ApiClient, repo: str, item: dict[str, Any]) -> None:
+def question_form(item: dict[str, Any], prefix: str) -> Optional[dict[str, str]]:
+    """The questions with their options and a box for own words; returns the answers once sent. `prefix` keeps the same
+    question apart in the chat and in the Decisions view."""
     with st.container(border=True):
         answers = {}
         for n, question in enumerate(item["questions"]):
-            key = f"chat_q_{item['id']}_{n}"
+            key = f"{prefix}_q_{item['id']}_{n}"
             labels = [o["label"] for o in question.get("options", [])]
             help_text = "\n".join(f"- {o['label']}: {o.get('description', '')}" for o in question.get("options", []))
             if question.get("multiSelect"):
@@ -144,8 +146,12 @@ def show_question(client: ApiClient, repo: str, item: dict[str, Any]) -> None:
                 picked = [choice] if choice and choice != OTHER else []
             typed = st.text_input("Your own answer", key=f"{key}_other").strip()
             answers[question["question"]] = ", ".join([*picked, typed] if typed else picked)
-        if st.button("Send answer", key=f"chat_answer_{item['id']}", width="stretch"):
-            reply(client, repo, item["id"], answers=answers)
+        return answers if st.button("Send answer", key=f"{prefix}_answer_{item['id']}", width="stretch") else None
+
+
+def show_question(client: ApiClient, repo: str, item: dict[str, Any]) -> None:
+    if (answers := question_form(item, "chat")) is not None:
+        reply(client, repo, item["id"], answers=answers)
 
 
 IDLE_POLL, RUNNING_POLL = 5.0, 1.0
@@ -169,13 +175,14 @@ def chat_view(client: ApiClient, repo: str, change: Optional[str]) -> dict[str, 
 
 def summary(view: dict[str, Any]) -> dict[str, Any]:
     return {"session": view["session"], "last_seq": view.get("last_seq", -1), "running": view["running"],
-            "accept_all": view.get("accept_all"), "pending": [p["id"] for p in view["pending"]]}
+            "accept_all": view.get("accept_all"), "pending": [p["id"] for p in view["pending"]],
+            "decisions": view.get("decisions")}  # how many wait: shown in the view picker
 
 
 def changed(seen: dict[str, Any], now: dict[str, Any]) -> bool:
     """Whether the page is out of date. A running turn redraws its own transcript, so only what lies outside it counts."""
-    keys = ("session", "running", "accept_all") if seen["running"] else tuple(seen)
-    return any(seen[k] != now[k] for k in keys)
+    keys = ("session", "running", "accept_all", "decisions") if seen["running"] else tuple(seen)
+    return any(seen.get(k) != now.get(k) for k in keys)
 
 
 def transcript(client: ApiClient, repo: str, change: Optional[str]) -> None:
@@ -220,7 +227,7 @@ def set_accept_all(client: ApiClient, repo: str) -> None:
 
 
 QUEUE_MARK = {"waiting": "waiting", "running": "running", "done": "done", "failed": "failed", "stopped": "stopped",
-              "not_run": "not run"}
+              "skipped": "skipped", "not_run": "not run"}
 
 
 def show_queue(queue: Optional[dict[str, Any]]) -> None:
@@ -233,6 +240,9 @@ def show_queue(queue: Optional[dict[str, Any]]) -> None:
     else:
         st.markdown(f"**Apply of {queue['total']} changes ended.** {queue['reason'] or ''}".strip())
     st.caption(" | ".join(f"{i['change']}: {QUEUE_MARK.get(i['state'], i['state'])}" for i in queue["items"]))
+    for item in queue["items"]:
+        if item["state"] == "skipped":
+            st.caption(f"Skipped {item['change']}: {item['reason']}")
 
 
 BATCH_WAITS = "Accept All is off, so the queue will wait at each permission request and question."
@@ -241,14 +251,15 @@ BATCH_WAITS = "Accept All is off, so the queue will wait at each permission requ
 def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict[str, Any], ready: bool,
                  ticked: Optional[list[str]] = None) -> None:
     """The workflow buttons, the one that fits the phase highlighted. `ready`: a turn can start. `ticked`: the in-progress
-    changes ticked in the list, in list order; two or more make Apply apply them one after another."""
+    changes ticked in the list, in list order; two or more make Apply apply them one after another, in the engine's order."""
     *steps, save = view["actions"]
     ticked = ticked or []
     batch = len(ticked) >= 2
     clicked, name = None, None
     for column, action in zip(st.container(key="actions").columns(len(steps), gap="xxsmall"), steps):
         together = batch and action["id"] == "apply"
-        hint = f"Apply {len(ticked)} changes one after another, in a new conversation each: {', '.join(ticked)}" if together else action["hint"]
+        hint = (f"Apply {len(ticked)} changes one after another, in a new conversation each and after those they "
+                f"must start after: {', '.join(ticked)}") if together else action["hint"]
         if column.button(action["label"], key=f"act_{action['id']}", help=hint, width="stretch",
                          disabled=not (ready and (action["enabled"] or together)), type="primary" if action["suggested"] else "secondary"):
             clicked = action["id"]

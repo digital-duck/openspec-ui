@@ -13,7 +13,7 @@ from typing import Any, Optional
 
 import streamlit as st
 
-from openspec_ui.ui.chat_panel import show_chat
+from openspec_ui.ui.chat_panel import question_form, show_chat
 from openspec_ui.ui.client import ApiClient, ApiError
 from openspec_ui.ui.shared import LINK_STYLE, get_client, selected  # noqa: F401
 
@@ -25,7 +25,8 @@ STATE_TEXT = {
 }
 CHANGE_EMOJI = {"archived": "✅", "complete": "📦", "active": "🚧", "planned": "🗓️"}
 SPEC_EMOJI = {"published": "✅", "modifying": "🚧", "draft": "📝"}
-VIEWS = {"milestones": "Milestones", "specs": "Specs", "changes": "Changes"}
+VIEWS = {"milestones": "Milestones", "specs": "Specs", "changes": "Changes", "decisions": "Decisions"}
+DECISION_EMOJI = {"pending": "❓", "answered": "💬", "approved": "✅"}
 CHANGE_TABS = ("proposal", "design", "tasks")
 
 
@@ -83,15 +84,17 @@ def tick_key(name: str) -> str:
 
 
 def pick(view: str, repo: str, entries: dict[str, str], tickable: frozenset[str] = frozenset(),
-         progress: Optional[dict[str, str]] = None) -> str:
-    """The list pane: one link per entry, with a checkbox before those in `tickable`; returns the name in the URL, or the first."""
+         progress: Optional[dict[str, str]] = None, titles: Optional[dict[str, str]] = None) -> str:
+    """The list pane: one link per entry, with a checkbox before those in `tickable`; returns the name in the URL, or the first.
+    `titles`: what to show for a name, when it is not the name itself."""
     picked = st.query_params.get("item")
     if picked not in entries:
         picked = next(iter(entries))
     st.query_params["item"] = picked  # a click on a link to the same page does not update the address bar by itself
     with st.container(height=650, border=False, gap="xxsmall", key="roadmap_list"):
         for name, emoji in entries.items():
-            text = f"{emoji} {selected(name) if name == picked else name}"
+            title = titles[name] if titles else name
+            text = f"{emoji} {selected(title) if name == picked else title}"
             if progress and progress.get(name, "-") != "-":
                 text += f" ({progress[name]})"
             if not tickable:
@@ -105,19 +108,65 @@ def pick(view: str, repo: str, entries: dict[str, str], tickable: frozenset[str]
     return picked
 
 
-def show_documents(client: ApiClient, repo: str, kind: str, name: str) -> None:
+def when(iso: Optional[str]) -> str:
+    """A time of an entry, which may have been written by hand."""
     try:
-        documents = client.roadmap_document(repo, kind, name)["documents"]
+        return datetime.fromisoformat(iso or "").astimezone().strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        return iso or "an unknown time"
+
+
+def document_actions(client: ApiClient, repo: str, change: str, document: dict[str, Any], is_open: bool, broken: bool) -> None:
+    """Request change and Approve for one document, as links above its text. `broken`: the decisions cannot be read."""
+    key = f"{repo}_{change}_{document['label']}"
+    approval = document.get("approval")
+    with st.container(horizontal=True, vertical_alignment="center", gap="medium", key=f"doc_actions_{key}"):
+        comment, sent = "", False
+        if is_open:
+            draft = f"doc_comment_{key}_{st.session_state.get(f'doc_sent_{key}', 0)}"  # a new, empty box after each one sent
+            with st.popover("Request change", type="tertiary"):
+                comment = st.text_area("What should change?", key=draft)
+                sent = st.button("Send to the agent", key=f"doc_request_{key}")
+        approve = ("fingerprint" in document and not broken and (approval is None or approval["changed"])
+                   and st.button("Approve", key=f"doc_approve_{key}", type="tertiary",
+                                 help="Optional: records that you approved this document as it is now. Nothing waits for it."))
+        if approval:
+            by = f"{when(approval['at'])} by {approval['by'] or 'someone'}"
+            st.caption(f"Changed since it was approved on {by}" if approval["changed"] else f"Approved on {by}")
+    if not (sent or approve):
+        return
+    try:
+        if sent:
+            client.request_change(repo, change, document["label"], comment)
+            st.session_state[f"doc_sent_{key}"] = st.session_state.get(f"doc_sent_{key}", 0) + 1
+        else:
+            client.approve(repo, change, document["label"], document["fingerprint"])
+    except ApiError as e:
+        st.error(e.message)
+        return
+    st.rerun()
+
+
+def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: bool = False) -> None:
+    try:
+        payload = client.roadmap_document(repo, kind, name)
     except ApiError as e:
         st.error(e.message, title="Cannot read the documents")
         return
+    documents, broken = payload["documents"], payload.get("decisions_error")
+    if broken:
+        st.warning(f"Approvals cannot be shown or added. {broken}")
     found = {d["label"]: d for d in documents}
     # a change always offers proposal, design and tasks, so an unwritten one is visible as such
-    labels = [*CHANGE_TABS, *(label for label in found if label not in CHANGE_TABS)] if kind == "change" else list(found)
+    # exploration notes come first, as they do in the work, but only when there are some
+    first = [label for label in ("explore",) if label in found] + list(CHANGE_TABS)
+    labels = [*first, *(label for label in found if label not in first)] if kind == "change" else list(found)
     if not labels:
         st.caption("No documents.")
         return
-    default = "tasks" if kind == "change" and "tasks" in labels else None  # a change is followed by its tasks
+    default = None
+    if kind == "change":  # a change is followed by its tasks; until they are written, its exploration notes are what there is
+        default = "explore" if "explore" in found and "tasks" not in found else "tasks"
     for tab, label in zip(st.tabs(labels, default=default, key=f"roadmap_tabs_{kind}_{name}"), labels):
         document = found.get(label)
         with tab:
@@ -126,6 +175,8 @@ def show_documents(client: ApiClient, repo: str, kind: str, name: str) -> None:
             elif document["text"] is None:
                 st.warning(f"`{document['path']}` is no longer there. Click Refresh.")
             else:
+                if kind == "change":
+                    document_actions(client, repo, name, document, is_open, bool(broken))
                 st.markdown(document["text"])
 
 
@@ -188,8 +239,76 @@ def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optio
         if change["state"] == "planned":
             st.info("Planned in `milestones.yaml`; the change has not been created yet.")
         else:
-            show_documents(client, repo, "change", name)
+            show_documents(client, repo, "change", name, is_open=change["state"] != "archived")
     return name
+
+
+def plain(text: str, limit: int = 60) -> str:
+    """Text of an entry as one short line of a link, with nothing in it read as markdown."""
+    line = " ".join(text.split())
+    line = line[:limit] + ("..." if len(line) > limit else "")
+    return re.sub(r"([\\`*_{}\[\]()#+\-!|:$~<>])", r"\\\1", line)
+
+
+def decision_title(entry: dict[str, Any]) -> str:
+    what = entry["questions"][0]["question"] if entry["questions"] else f"{entry['document'] or 'decision'} {entry['status']}"
+    return plain(f"{entry['change']}: {what}" if entry["change"] else what)
+
+
+def show_decision(client: ApiClient, repo: str, entry: dict[str, Any]) -> None:
+    about = [entry["status"], f"change {entry['change'] or 'none'}", entry["stage"] and f"stage {entry['stage']}",
+             entry["document"] and f"document {entry['document']}", entry["asked_by"] and f"asked by {entry['asked_by']}",
+             entry["asked_at"] and f"asked {when(entry['asked_at'])}"]
+    st.caption(" | ".join(plain(a, 200) for a in about if a))
+    if entry["status"] == "pending":
+        if not entry["conversation"]:
+            st.caption("Written outside the Console: your answer is recorded in the file, and no agent is started.")
+        for question in entry["questions"]:
+            for option in (o for o in question["options"] if o["description"]):  # the choices themselves are in the form
+                st.markdown(f"- **{plain(option['label'], 200)}** {plain(option['description'], 1000)}")
+        if (answers := question_form(entry, "decision")) is not None:
+            try:
+                client.decide(repo, entry["id"], answers)
+            except ApiError as e:
+                st.error(e.message)
+                return
+            st.rerun()
+        return
+    answers = entry["answers"] or {}
+    for question in entry["questions"]:
+        st.markdown(f"**{plain(question['question'], 2000)}**")
+        if question["question"] in answers:
+            st.markdown(plain(answers[question["question"]], 5000))
+    if not entry["questions"]:
+        for answer in answers.values():
+            st.markdown(plain(answer, 5000))
+    if entry["comment"]:
+        st.markdown(plain(entry["comment"], 5000))
+    st.caption(f"{entry['status'].capitalize()} on {when(entry['at'])} by {entry['by'] or 'someone'}")
+
+
+def show_decisions(client: ApiClient, repo: str) -> None:
+    try:
+        found = client.decisions(repo)
+    except ApiError as e:
+        st.error(e.message, title="Cannot read the decisions")
+        return
+    st.caption(f"{found['path']}")
+    if found["error"]:
+        st.error(found["error"], title="The decisions file cannot be used")
+        st.caption("It is left as it is. Fix it to see and add decisions.")
+        return
+    entries = {e["id"]: e for e in found["entries"]}
+    if not entries:
+        st.info("No decisions yet. The agent's questions and your approvals are listed here.")
+        return
+    st.caption("  ".join(f"{emoji} {status}" for status, emoji in DECISION_EMOJI.items()))
+    left, right = st.columns([1, 3])
+    with left:
+        picked = pick("decisions", repo, {i: DECISION_EMOJI[e["status"]] for i, e in entries.items()},
+                      titles={i: decision_title(e) for i, e in entries.items()})
+    with right:
+        show_decision(client, repo, entries[picked])
 
 
 def current_view() -> str:
@@ -247,7 +366,14 @@ def sidebar(client: ApiClient) -> tuple[str, bool]:
         refresh = st.button("\U0001F504", key="roadmap_refresh", disabled=not repo,
                             help="Rebuild this repo's roadmap (writes openspec/roadmap.graph.yaml)")
     st.session_state["roadmap_view"] = current_view()  # the URL decides what is shown; the dropdown changes the URL
-    st.selectbox("View", list(VIEWS), format_func=VIEWS.get, key="roadmap_view", on_change=open_view, args=(repo,),
+    waiting = 0
+    if repo:
+        try:
+            waiting = client.decisions(repo)["pending"]
+        except ApiError:
+            pass  # the view itself says what is wrong
+    names = {**VIEWS, "decisions": f"{VIEWS['decisions']} ({waiting})" if waiting else VIEWS["decisions"]}
+    st.selectbox("View", list(names), format_func=names.get, key="roadmap_view", on_change=open_view, args=(repo,),
                  disabled=not repo)
     return repo, refresh
 
@@ -264,6 +390,10 @@ def content(client: ApiClient, repo: str, refresh: bool) -> Optional[str]:
     except ApiError as e:
         st.error(e.message, title="The roadmap was not saved")
 
+    if current_view() == "decisions":  # read from its own file, so it needs no roadmap
+        st.query_params.update({"repo": repo, "view": "decisions"})
+        show_decisions(client, repo)
+        return None
     try:
         data = client.roadmap(repo)
     except ApiError as e:

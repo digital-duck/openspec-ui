@@ -1,0 +1,37 @@
+%% openspec-ui architecture: prototype now → AWS target later
+flowchart LR
+    subgraph control["Control"]
+        UI["<b>openspec-ui</b><br/>UI + orchestrating agent<br/>clarify · decide · feedback · approve · search"]
+        STATE[("<b>Workflow state</b><br/>now: SQLite → later: DynamoDB<br/>stage · Q&A · approvals<br/>bound to spec SHA + code SHA")]
+    end
+
+    subgraph execution["Execution"]
+        RUN["<b>Claude Code runs</b><br/>apply and verify in separate contexts<br/>code PRs carry a change-ID trailer<br/>now: CLI → later: Agent SDK"]
+        EVID[("<b>Run evidence</b><br/>now: files → later: S3 (versioned)<br/>transcripts · logs · verify bundles")]
+    end
+
+    subgraph truth["Source of truth"]
+        SPEC[("<b>Central spec store · GitHub</b><br/>outside target repos<br/>specs · changes · archive · PR approvals")]
+    end
+
+    subgraph search["Search (derived)"]
+        IDX["<b>Indexer</b><br/>POC: parses OpenSpec directly<br/>later: SDD adapter → neutral schema<br/>chunk per requirement / scenario → embed"]
+        HYB[("<b>Hybrid search index</b><br/>rebuildable from git<br/>now: SQLite FTS5 + sqlite-vec<br/>later: OpenSearch + S3 Vectors or Aurora pgvector")]
+    end
+
+    UI -- "stage · Q&A · approvals" --> STATE
+    UI -- "starts runs" --> RUN
+    RUN -- "transcripts · verify results" --> EVID
+    RUN -- "spec deltas (PR)" --> SPEC
+    SPEC -- "webhook on push" --> IDX
+    IDX -- "chunks + embeddings" --> HYB
+    UI <-->|"hybrid search (keyword + semantic)"| HYB
+
+    classDef agent fill:#0B1F3A,stroke:#0B1F3A,color:#FFFFFF;
+    classDef truthc fill:#0D9488,stroke:#0D9488,color:#FFFFFF;
+    classDef derived fill:#F0FDFA,stroke:#0D9488,color:#0B1F3A,stroke-dasharray:6 4;
+    classDef comp fill:#FFFFFF,stroke:#CBD5E1,color:#0B1F3A;
+    class UI agent;
+    class SPEC truthc;
+    class HYB derived;
+    class STATE,RUN,EVID,IDX comp;

@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Confidence Engineering with SDD</title>
+<style>
+  :root {
+    --navy: #0B1F3A; --navy-2: #12305A; --navy-3: #081629;
+    --teal: #0D9488; --teal-2: #14B8A6; --teal-soft: #CCFBF1; --teal-wash: #F0FDFA;
+    --ink: #0F172A; --slate: #475569; --slate-2: #64748B; --line: #E2E8F0; --bg: #F8FAFC;
+    --font: Inter, "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #050D1A; overflow: hidden; font-family: var(--font); }
+  #deck { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; transform-origin: center center; }
+  .slide { position: absolute; inset: 0; padding: 88px 120px 128px; background: var(--bg); color: var(--ink);
+           opacity: 0; visibility: hidden; transition: opacity .35s ease, visibility .35s; overflow: hidden; }
+  .slide.active { opacity: 1; visibility: visible; }
+  @media (prefers-reduced-motion: reduce) { .slide { transition: none; } }
+
+  /* dark slides */
+  .slide.dark { background: radial-gradient(1200px 700px at 85% 15%, rgba(20,184,166,.22), transparent 60%),
+                linear-gradient(135deg, var(--navy-3), var(--navy) 55%, #0E3550); color: #fff; }
+  .slide.dark .kicker { color: var(--teal-2); }
+  .slide.dark h2 { color: #fff; }
+  .slide.dark .foot { color: rgba(255,255,255,.55); border-color: rgba(255,255,255,.12); }
+
+  /* type */
+  .kicker { font-size: 22px; font-weight: 700; letter-spacing: 4px; text-transform: uppercase; color: var(--teal); margin: 0 0 18px; }
+  h1 { font-size: 112px; line-height: 1.02; font-weight: 800; letter-spacing: -2px; margin: 0; }
+  h2 { font-size: 60px; line-height: 1.1; font-weight: 800; letter-spacing: -1px; color: var(--navy); margin: 0 0 44px; }
+  h3 { font-size: 30px; line-height: 1.2; font-weight: 700; color: var(--navy); margin: 0 0 14px; }
+  p, li { font-size: 25px; line-height: 1.45; color: var(--slate); margin: 0; }
+  ul { margin: 0; padding-left: 30px; } li + li { margin-top: 10px; }
+  li::marker { color: var(--teal); }
+  strong { color: var(--navy); }
+  code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .88em; background: var(--teal-wash); color: var(--navy); padding: 2px 8px; border-radius: 6px; }
+  .lead { font-size: 30px; line-height: 1.45; color: var(--slate); max-width: 1500px; }
+
+  /* footer */
+  .foot { position: absolute; left: 120px; right: 120px; bottom: 48px; display: flex; justify-content: space-between;
+          font-size: 18px; color: var(--slate-2); border-top: 1px solid var(--line); padding-top: 18px; }
+  .foot b { color: var(--teal); font-weight: 700; }
+
+  /* layout */
+  .grid { display: grid; gap: 32px; }
+  .g2 { grid-template-columns: 1fr 1fr; } .g3 { grid-template-columns: repeat(3, 1fr); }
+  .g-5-7 { grid-template-columns: 5fr 7fr; } .g-7-5 { grid-template-columns: 7fr 5fr; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 22px; padding: 36px 40px; box-shadow: 0 1px 2px rgba(11,31,58,.04), 0 8px 28px rgba(11,31,58,.05); }
+  .card.accent { border-top: 6px solid var(--teal); }
+  .card.navy { background: var(--navy); border-color: var(--navy); }
+  .card.navy h3, .card.navy strong { color: #fff; } .card.navy p, .card.navy li { color: #CBD5E1; }
+  .card.teal { background: var(--teal-wash); border-color: #99F6E4; }
+  .num { display: inline-flex; align-items: center; justify-content: center; width: 48px; height: 48px; border-radius: 50%;
+         background: var(--teal); color: #fff; font-weight: 800; font-size: 22px; margin-bottom: 18px; }
+  .tag { display: inline-block; font-size: 17px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase;
+         padding: 6px 14px; border-radius: 999px; background: var(--teal-soft); color: #0F5F58; margin-bottom: 16px; }
+  .tag.navy { background: var(--navy); color: #fff; }
+
+  /* cover */
+  .cover { display: flex; flex-direction: column; justify-content: center; padding-left: 160px; }
+  .cover .rule { width: 140px; height: 8px; background: var(--teal-2); border-radius: 4px; margin: 44px 0 40px; }
+  .cover .sub { font-size: 36px; line-height: 1.4; color: #CBD5E1; max-width: 1200px; }
+  .cover .meta { margin-top: 70px; font-size: 22px; color: rgba(255,255,255,.6); }
+  .cover .hint { position: absolute; right: 120px; bottom: 56px; font-size: 18px; color: rgba(255,255,255,.5); }
+  .kbd { display: inline-block; border: 1px solid rgba(255,255,255,.35); border-radius: 6px; padding: 1px 9px; margin: 0 2px; font-size: 16px; }
+
+  /* toc */
+  .toc { display: grid; grid-template-columns: 1fr 1fr; gap: 22px 64px; margin-top: 8px; }
+  .toc a { display: flex; align-items: center; gap: 28px; text-decoration: none; padding: 26px 32px; border-radius: 18px;
+           background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); transition: background .2s, border-color .2s; }
+  .toc a:hover, .toc a:focus-visible { background: rgba(20,184,166,.16); border-color: var(--teal-2); outline: none; }
+  .toc .n { font-size: 44px; font-weight: 800; color: var(--teal-2); min-width: 72px; }
+  .toc .t { font-size: 30px; font-weight: 700; color: #fff; }
+  .toc .d { font-size: 20px; color: #94A3B8; margin-top: 4px; }
+
+  /* quote */
+  .quote { font-size: 52px; line-height: 1.2; font-weight: 800; color: var(--navy); letter-spacing: -.5px; }
+  .quote .mark { color: var(--teal); }
+  .cite { font-size: 20px; color: var(--slate-2); margin-top: 24px; }
+
+  /* formula */
+  .formula { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 6px 0 26px; }
+  .formula span { font-size: 22px; font-weight: 800; color: #fff; background: var(--navy); padding: 9px 14px; border-radius: 12px; }
+  .formula i { font-style: normal; font-size: 30px; font-weight: 800; color: var(--teal); }
+  .flow { display: flex; align-items: center; gap: 14px; margin: 6px 0 26px; }
+  .flow span { font-size: 26px; font-weight: 800; color: #fff; background: var(--teal); padding: 10px 22px; border-radius: 12px; }
+  .flow i { font-style: normal; font-size: 30px; color: var(--navy); font-weight: 800; }
+  dl { margin: 0; } dt { font-size: 24px; font-weight: 700; color: var(--navy); } dd { margin: 2px 0 16px; font-size: 22px; line-height: 1.4; color: var(--slate); }
+
+  /* tables */
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: #fff; border-radius: 18px; overflow: hidden;
+          border: 1px solid var(--line); font-size: 21px; }
+  th { background: var(--navy); color: #fff; text-align: left; font-weight: 700; padding: 18px 22px; font-size: 21px; }
+  td { padding: 14px 22px; border-top: 1px solid var(--line); color: var(--slate); line-height: 1.35; vertical-align: top; }
+  td:first-child { font-weight: 700; color: var(--navy); white-space: nowrap; }
+  tr:nth-child(even) td { background: #FBFDFE; }
+  td.hi { background: var(--teal-wash) !important; color: #0F5F58; font-weight: 600; }
+  .note { font-size: 19px; color: var(--slate-2); margin-top: 20px; }
+
+  /* diagrams */
+  .diagram { background: #fff; border: 1px solid var(--line); border-radius: 24px; padding: 8px; box-shadow: 0 8px 28px rgba(11,31,58,.06); }
+  .diagram svg { display: block; width: 100%; height: auto; }
+
+  /* steps list */
+  .steps { counter-reset: s; list-style: none; padding: 0; }
+  .steps li { counter-increment: s; position: relative; padding-left: 64px; margin-top: 20px; }
+  .steps li::before { content: counter(s); position: absolute; left: 0; top: -2px; width: 44px; height: 44px; border-radius: 50%;
+                      background: var(--teal); color: #fff; font-weight: 800; font-size: 21px; display: flex; align-items: center; justify-content: center; }
+
+  /* chrome */
+  #progress { position: fixed; left: 0; bottom: 0; height: 5px; background: var(--teal-2); transition: width .3s ease; z-index: 10; }
+  #help { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(5,13,26,.72); z-index: 20; }
+  #help.open { display: flex; }
+  #help .box { background: #fff; border-radius: 18px; padding: 32px 40px; min-width: 420px; font-family: var(--font); color: var(--ink); }
+  #help h4 { margin: 0 0 16px; font-size: 22px; color: var(--navy); }
+  #help table { border: 0; font-size: 16px; } #help td { border: 0; padding: 6px 12px 6px 0; background: none !important; white-space: normal; }
+  #help kbd { font-family: var(--font); font-size: 14px; border: 1px solid #CBD5E1; border-bottom-width: 2px; border-radius: 6px; padding: 2px 8px; color: var(--navy); }
+
+  @media print {
+    @page { size: 1920px 1080px; margin: 0; }
+    html, body { overflow: visible; background: #fff; height: auto; }
+    #deck { position: static; transform: none !important; width: 1920px; height: auto; }
+    .slide { position: relative; opacity: 1; visibility: visible; width: 1920px; height: 1080px; page-break-after: always; break-after: page; }
+    #progress, #help { display: none !important; }
+  }
+</style>
+</head>
+<body>
+<main id="deck" aria-live="polite">
+
+<!-- 1 Cover -->
+<section class="slide dark cover" aria-label="Cover">
+  <p class="kicker">AI-assisted engineering · December 2026</p>
+  <h1>Confidence Engineering<br>with SDD</h1>
+  <div class="rule"></div>
+  <p class="sub">Applying proven engineering discipline to AI coding with spec-driven development, OpenSpec and the openspec-ui agent</p>
+  <p class="meta">Proof-of-concept briefing</p>
+  <div class="hint"><span class="kbd">→</span> or <span class="kbd">Space</span> to advance · <span class="kbd">?</span> shortcuts</div>
+</section>
+
+<!-- 2 TOC -->
+<section class="slide dark" aria-label="Table of contents">
+  <p class="kicker">Contents</p>
+  <h2>Table of contents</h2>
+  <nav class="toc">
+    <a href="#3" data-goto="3"><span class="n">01</span><span><div class="t">The confidence gap</div><div class="d">Why AI speed outran trust</div></span></a>
+    <a href="#5" data-goto="5"><span class="n">02</span><span><div class="t">Confidence engineering</div><div class="d">Frameworks and practices</div></span></a>
+    <a href="#7" data-goto="7"><span class="n">03</span><span><div class="t">Open-source tool landscape</div><div class="d">Verification by layer</div></span></a>
+    <a href="#8" data-goto="8"><span class="n">04</span><span><div class="t">SDD with OpenSpec</div><div class="d">The propose → apply → verify → archive loop</div></span></a>
+    <a href="#9" data-goto="9"><span class="n">05</span><span><div class="t">openspec-ui design</div><div class="d">Workflow, agent and architecture</div></span></a>
+    <a href="#12" data-goto="12"><span class="n">06</span><span><div class="t">Storage and hybrid search</div><div class="d">Central spec store and the index</div></span></a>
+    <a href="#14" data-goto="14"><span class="n">07</span><span><div class="t">SDD tools and adapter layer</div><div class="d">OpenSpec, Spec Kit, BMAD, Superpowers</div></span></a>
+    <a href="#16" data-goto="16"><span class="n">08</span><span><div class="t">Measuring confidence</div><div class="d">Metrics and next steps</div></span></a>
+  </nav>
+</section>
+
+<!-- 3 Confidence gap -->
+<section class="slide" aria-label="The confidence gap">
+  <p class="kicker">01 · The confidence gap</p>
+  <h2>AI made code cheap. Confidence did not get cheaper.</h2>
+  <div class="grid g-5-7" style="align-items:center">
+    <div>
+      <p class="quote"><span class="mark">“</span>Code creation is becoming abundant; code confidence is not.<span class="mark">”</span></p>
+      <p class="cite">— The New Stack, Oct 2026</p>
+    </div>
+    <div class="grid" style="gap:24px">
+      <div class="card accent"><h3>Model confidence is not a signal</h3><p>AI output sounds equally sure whether it is correct, subtly broken or hallucinated.</p></div>
+      <div class="card accent"><h3>Green builds are not proof</h3><p>Build, tests and review can all pass while the agent misread the intent. Nothing proved its interpretation.</p></div>
+      <div class="card accent"><h3>The bottleneck moved</h3><p>Writing code is nearly free. Review capacity, not authoring speed, is now the constraint.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 4 Back to basics -->
+<section class="slide" aria-label="Back to basics">
+  <p class="kicker">02 · Confidence engineering</p>
+  <h2>Not new principles. New weight on old ones.</h2>
+  <div class="grid g3">
+    <div class="card"><span class="tag">What went wrong</span><h3>We expected too much</h3><p>Vibe coding skipped specs, independent verification, least privilege and audit trails, because the code <em>looked</em> finished.</p></div>
+    <div class="card"><span class="tag">What changed</span><h3>The economics flipped</h3><p>The author is now a non-deterministic generator. It can write a plausible spec, code and tests that all share one misunderstanding.</p></div>
+    <div class="card navy"><span class="tag navy" style="background:var(--teal)">Definition</span><h3>Confidence engineering</h3><p>Building evidence, verification and enforced authority into the work itself, so people and systems can tell when an action should proceed.</p></div>
+  </div>
+  <p class="lead" style="margin-top:44px">So we go <strong>back to basics</strong>: spec-first, verified independently, gated by humans where it matters, and recorded as evidence.</p>
+</section>
+
+<!-- 5 Frameworks -->
+<section class="slide" aria-label="Two frameworks">
+  <p class="kicker">02 · Confidence engineering</p>
+  <h2>Two frameworks worth borrowing</h2>
+  <div class="grid g2">
+    <div class="card">
+      <div class="formula"><span>Intent</span><i>×</i><span>Guiderails</span><i>×</i><span>Verification</span><i>×</i><span>Evidence</span></div>
+      <dl>
+        <dt>Intent</dt><dd>State the standards a change must meet before the agent starts.</dd>
+        <dt>Guiderails</dt><dd>Limit repos, dependencies, data and actions; mark where humans decide.</dd>
+        <dt>Verification</dt><dd>Check every change with something other than the model that wrote it.</dd>
+        <dt>Evidence</dt><dd>Record what was checked, what was found and how it was fixed.</dd>
+      </dl>
+      <p class="note">Multiplicative on purpose: one weak factor sinks the whole. (The New Stack)</p>
+    </div>
+    <div class="card">
+      <div class="flow"><span>Gate</span><i>→</i><span>State</span><i>→</i><span>Validate</span></div>
+      <dl>
+        <dt>Gate</dt><dd>Test on representative and edge cases; enforce permissions outside the prompt.</dd>
+        <dt>State</dt><dd>Keep a live record of what is known, uncertain and authorized. Unknowns block action.</dd>
+        <dt>Validate</dt><dd>Check real outcomes, successes included, and feed them back into authority.</dd>
+      </dl>
+      <p class="note">Autonomy is earned on evidence and withdrawn when the model or instructions change. (Andrew Carlson)</p>
+    </div>
+  </div>
+</section>
+
+<!-- 6 Practices -->
+<section class="slide" aria-label="Practices">
+  <p class="kicker">02 · Confidence engineering</p>
+  <h2>Practices that make it real</h2>
+  <div class="grid g3">
+    <div class="card accent"><h3>Independent checks</h3><p>Checks that rest on one assumption are one check. Use separate test authors, static analysis and human review.</p></div>
+    <div class="card accent"><h3>Enforced permissions</h3><p>“Be careful” in a prompt is not a control. Use sandboxes, branch protection and required status checks.</p></div>
+    <div class="card accent"><h3>Unknowns block action</h3><p>Open questions stop apply. Nothing uncertain is quietly treated as fact.</p></div>
+    <div class="card accent"><h3>Tests before code</h3><p>Write or approve the tests from the spec before the agent implements, so it cannot bend tests to fit its code.</p></div>
+    <div class="card accent"><h3>Test strength</h3><p>Mutation testing shows whether green tests would actually catch a regression.</p></div>
+    <div class="card accent"><h3>Every PR, four questions</h3><p>Did it know our standards? What could it touch? Who else checked it? Can we show the findings?</p></div>
+  </div>
+</section>
+
+<!-- 7 Tool landscape -->
+<section class="slide" aria-label="Open-source tool landscape">
+  <p class="kicker">03 · Open-source tool landscape</p>
+  <h2>Verification tools by layer</h2>
+  <table>
+    <tr><th style="width:24%">Layer</th><th>Open-source tools</th></tr>
+    <tr><td>Static analysis / SAST</td><td>Semgrep CE, SonarQube Community Build, Ruff, ESLint, Bandit</td></tr>
+    <tr><td>Test strength</td><td>Mutation testing: Stryker, PIT, mutmut, cargo-mutants</td></tr>
+    <tr><td>Property tests &amp; fuzzing</td><td>Hypothesis, fast-check, proptest · AFL++, libFuzzer, OSS-Fuzz</td></tr>
+    <tr><td>Formal &amp; contracts</td><td>Dafny, Kani, CrossHair, TLA+ for designs</td></tr>
+    <tr><td>Supply chain</td><td>OSV-Scanner, Trivy, Syft + Grype, OpenSSF Scorecard, Sigstore, SLSA</td></tr>
+    <tr><td>Secrets</td><td>gitleaks, TruffleHog</td></tr>
+    <tr><td>Guardrails &amp; gates</td><td>pre-commit, OPA / Conftest, Danger, branch protection, devcontainers, gVisor</td></tr>
+    <tr><td>LLM &amp; agent evals</td><td>promptfoo, DeepEval, Inspect, SWE-bench harness</td></tr>
+    <tr><td>AI-assisted QA</td><td>Quality Playbook</td></tr>
+  </table>
+  <p class="note">CodeQL is free for open-source repos but not OSI-licensed. Check each project's licence and status before adopting.</p>
+</section>
+
+<!-- 8 SDD with OpenSpec -->
+<section class="slide" aria-label="SDD with OpenSpec">
+  <p class="kicker">04 · SDD with OpenSpec</p>
+  <h2>Spec-driven development, lightweight</h2>
+  <div class="grid g-5-7">
+    <div class="card navy">
+      <span class="tag" style="background:var(--teal);color:#fff">The loop</span>
+      <h3 style="font-size:34px">propose → apply → verify → archive</h3>
+      <ul>
+        <li><code style="background:#12305A;color:#99F6E4">specs/</code> the living truth of how the system behaves</li>
+        <li><code style="background:#12305A;color:#99F6E4">changes/&lt;name&gt;/</code> proposal, delta specs (ADDED / MODIFIED / REMOVED), design, tasks</li>
+        <li>Verify checks the code against the change before archive</li>
+        <li>Archive merges deltas into the living specs</li>
+      </ul>
+      <p style="margin-top:26px;color:#99F6E4;font-weight:600">In use for two weeks: well received, and working on an existing repository.</p>
+    </div>
+    <div class="card">
+      <h3>What makes SDD work</h3>
+      <ul>
+        <li><strong>Review the spec, not just the diff.</strong> Approving the proposal is the highest-leverage human moment.</li>
+        <li><strong>Make scenarios executable.</strong> Each scenario becomes a test, ideally written before the code.</li>
+        <li><strong>Avoid spec theater.</strong> One agent writing spec, code and tests in one pass is documentation, not confidence.</li>
+        <li><strong>Gate it in CI.</strong> Validate on every PR; code changes link to an active change.</li>
+        <li><strong>Archive with discipline.</strong> Specs that drift from code lose their value quietly.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 9 Workflow diagram -->
+<section class="slide" aria-label="Change workflow diagram">
+  <p class="kicker">05 · openspec-ui design</p>
+  <h2>Every AI change passes the same gates</h2>
+  <div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 440" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif" role="img" aria-labelledby="wf-title">
+  <title id="wf-title">Change workflow: clarify, propose, apply, verify, approve, archive, with human gates and a rework loop</title>
+  <defs>
+    <marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0B1F3A"/>
+    </marker>
+    <marker id="wf-arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0D9488"/>
+    </marker>
+  </defs>
+  <rect width="1600" height="440" rx="24" fill="#FFFFFF"/>
+  <text x="40" y="38" font-size="15" font-weight="700" fill="#0D9488" letter-spacing="2">CHANGE WORKFLOW · EVERY AI CHANGE PASSES THESE STEPS</text>
+
+  <!-- steps -->
+  <g text-anchor="middle">
+    <rect x="40" y="60" width="200" height="90" rx="45" fill="#0B1F3A"/>
+    <text x="140" y="100" font-size="20" font-weight="700" fill="#FFFFFF">1 · Clarify intent</text>
+    <text x="140" y="126" font-size="15" fill="#99F6E4">Human gate</text>
+
+    <rect x="304" y="60" width="200" height="90" rx="45" fill="#FFFFFF" stroke="#0B1F3A" stroke-width="2"/>
+    <text x="404" y="100" font-size="20" font-weight="700" fill="#0B1F3A">2 · Propose</text>
+    <text x="404" y="126" font-size="15" fill="#475569">+ design decisions</text>
+
+    <rect x="568" y="60" width="200" height="90" rx="45" fill="#FFFFFF" stroke="#0B1F3A" stroke-width="2"/>
+    <text x="668" y="100" font-size="20" font-weight="700" fill="#0B1F3A">3 · Apply</text>
+    <text x="668" y="126" font-size="15" fill="#475569">Claude Code</text>
+
+    <rect x="832" y="60" width="200" height="90" rx="45" fill="#0D9488"/>
+    <text x="932" y="100" font-size="20" font-weight="700" fill="#FFFFFF">4 · Verify</text>
+    <text x="932" y="126" font-size="15" fill="#CCFBF1">separate context</text>
+
+    <rect x="1096" y="60" width="200" height="90" rx="45" fill="#0B1F3A"/>
+    <text x="1196" y="100" font-size="20" font-weight="700" fill="#FFFFFF">5 · Approve</text>
+    <text x="1196" y="126" font-size="15" fill="#99F6E4">Human gate</text>
+
+    <rect x="1360" y="60" width="200" height="90" rx="45" fill="#FFFFFF" stroke="#0B1F3A" stroke-width="2"/>
+    <text x="1460" y="100" font-size="20" font-weight="700" fill="#0B1F3A">6 · Archive</text>
+    <text x="1460" y="126" font-size="15" fill="#475569">→ living specs</text>
+  </g>
+
+  <!-- forward arrows -->
+  <g stroke="#0B1F3A" stroke-width="2.5" marker-end="url(#wf-arrow)">
+    <line x1="244" y1="105" x2="300" y2="105"/>
+    <line x1="508" y1="105" x2="564" y2="105"/>
+    <line x1="772" y1="105" x2="828" y2="105"/>
+    <line x1="1036" y1="105" x2="1092" y2="105"/>
+    <line x1="1300" y1="105" x2="1356" y2="105"/>
+  </g>
+
+  <!-- rework loop -->
+  <path d="M932,152 V198 H668 V156" fill="none" stroke="#0D9488" stroke-width="2.5" stroke-dasharray="8 6" marker-end="url(#wf-arrow-teal)"/>
+  <text x="800" y="222" font-size="15" font-weight="600" fill="#0D9488" text-anchor="middle">fails → rework</text>
+
+  <!-- outputs -->
+  <line x1="40" y1="248" x2="1560" y2="248" stroke="#E2E8F0" stroke-width="1.5"/>
+  <text x="40" y="276" font-size="13" font-weight="700" fill="#0D9488" letter-spacing="2">WHAT EACH STEP PRODUCES</text>
+  <g font-size="15" fill="#334155" text-anchor="middle">
+    <text x="140" y="312">Q&amp;A log</text>
+    <text x="140" y="336">open questions block apply</text>
+    <text x="404" y="312">proposal · delta specs</text>
+    <text x="404" y="336">design decisions · tasks</text>
+    <text x="668" y="312">code on a branch</text>
+    <text x="668" y="336">PR with change-ID trailer</text>
+    <text x="932" y="312">scenario → test → result</text>
+    <text x="932" y="336">different context or model</text>
+    <text x="1196" y="312">approval bound to</text>
+    <text x="1196" y="336">spec SHA + code SHA</text>
+    <text x="1460" y="312">deltas merged into</text>
+    <text x="1460" y="336">living specs/</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="14" fill="#475569">
+    <rect x="40" y="388" width="34" height="20" rx="10" fill="#0B1F3A"/>
+    <text x="84" y="403">Human gate</text>
+    <rect x="210" y="388" width="34" height="20" rx="10" fill="#0D9488"/>
+    <text x="254" y="403">Independent check</text>
+    <rect x="420" y="388" width="34" height="20" rx="10" fill="#FFFFFF" stroke="#0B1F3A" stroke-width="2"/>
+    <text x="464" y="403">Agent step</text>
+  </g>
+</svg></div>
+  <p class="lead" style="margin-top:36px">Humans decide at both ends: what we mean and whether we accept it. In between, verify runs in a <strong>separate context</strong> from apply, so the agent never grades its own work.</p>
+</section>
+
+<!-- 10 openspec-ui agent -->
+<section class="slide" aria-label="openspec-ui agent">
+  <p class="kicker">05 · openspec-ui design</p>
+  <h2>openspec-ui: an agent around the loop</h2>
+  <div class="grid g3">
+    <div class="card accent"><span class="num">1</span><h3>Intent clarification</h3><p>Questions and answers are stored with the change. Open questions block apply.</p></div>
+    <div class="card accent"><span class="num">2</span><h3>Design decisions</h3><p>ADR-style records, each linked to the requirement or scenario that drove it.</p></div>
+    <div class="card accent"><span class="num">3</span><h3>Verify &amp; build feedback</h3><p>A scenario → test → result view, not a single pass/fail tick.</p></div>
+    <div class="card accent"><span class="num">4</span><h3>Approval on handover</h3><p>Bound to a spec SHA and a code SHA. Any change after approval resets it.</p></div>
+    <div class="card accent"><span class="num">5</span><h3>Centralize &amp; search</h3><p>Cross-repo discovery of existing behavior before anyone writes a new spec.</p></div>
+    <div class="card navy"><span class="num">⚙</span><h3>Orchestration</h3><p>Claude Code CLI for the prototype, the Agent SDK later.</p></div>
+  </div>
+</section>
+
+<!-- 11 Architecture diagram -->
+<section class="slide" aria-label="Architecture diagram">
+  <p class="kicker">05 · openspec-ui design</p>
+  <h2 style="margin-bottom:28px">Architecture: prototype now, AWS later</h2>
+  <div class="diagram" style="max-width:1320px;margin:0 auto"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 850" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif" role="img" aria-labelledby="ar-title">
+  <title id="ar-title">openspec-ui architecture: UI, Claude Code runs, central spec store, workflow state, run evidence, indexer and hybrid search index</title>
+  <defs>
+    <marker id="ar-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0B1F3A"/>
+    </marker>
+  </defs>
+  <rect width="1600" height="850" rx="24" fill="#FFFFFF"/>
+  <text x="40" y="38" font-size="15" font-weight="700" fill="#0D9488" letter-spacing="2">ARCHITECTURE · PROTOTYPE NOW → AWS TARGET LATER</text>
+
+  <!-- Row A -->
+  <rect x="40" y="60" width="400" height="160" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+  <text x="64" y="100" font-size="22" font-weight="700" fill="#0B1F3A">Workflow state</text>
+  <g font-size="16" fill="#475569">
+    <text x="64" y="132">now: SQLite → later: DynamoDB</text>
+    <text x="64" y="156">stage · Q&amp;A · approvals</text>
+    <text x="64" y="180">bound to spec SHA + code SHA</text>
+  </g>
+
+  <rect x="600" y="60" width="400" height="160" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+  <text x="624" y="100" font-size="22" font-weight="700" fill="#0B1F3A">Run evidence</text>
+  <g font-size="16" fill="#475569">
+    <text x="624" y="132">now: files → later: S3 (versioned)</text>
+    <text x="624" y="156">transcripts · logs · verify bundles</text>
+  </g>
+
+  <!-- Row B -->
+  <rect x="40" y="340" width="400" height="160" rx="18" fill="#0B1F3A"/>
+  <text x="64" y="380" font-size="22" font-weight="700" fill="#FFFFFF">openspec-ui</text>
+  <g font-size="16" fill="#CBD5E1">
+    <text x="64" y="412">UI + orchestrating agent</text>
+    <text x="64" y="436">clarify · decide · feedback</text>
+    <text x="64" y="460">approve · search</text>
+  </g>
+
+  <rect x="600" y="340" width="400" height="160" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+  <text x="624" y="380" font-size="22" font-weight="700" fill="#0B1F3A">Claude Code runs</text>
+  <g font-size="16" fill="#475569">
+    <text x="624" y="412">apply and verify in separate contexts</text>
+    <text x="624" y="436">code PRs carry a change-ID trailer</text>
+    <text x="624" y="460">now: CLI → later: Agent SDK</text>
+  </g>
+
+  <rect x="1160" y="340" width="400" height="160" rx="18" fill="#0D9488"/>
+  <text x="1184" y="380" font-size="22" font-weight="700" fill="#FFFFFF">Central spec store · GitHub</text>
+  <g font-size="16" fill="#F0FDFA">
+    <text x="1184" y="412" font-weight="700" letter-spacing="1">SOURCE OF TRUTH</text>
+    <text x="1184" y="436">outside target repos</text>
+    <text x="1184" y="460">specs · changes · archive · PR approvals</text>
+  </g>
+
+  <!-- Row C -->
+  <rect x="40" y="620" width="400" height="160" rx="18" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.5" stroke-dasharray="10 7"/>
+  <text x="64" y="660" font-size="22" font-weight="700" fill="#0B1F3A">Hybrid search index</text>
+  <g font-size="16" fill="#475569">
+    <text x="64" y="692" font-weight="700" fill="#0D9488" letter-spacing="1">DERIVED · rebuildable from git</text>
+    <text x="64" y="716">now: SQLite FTS5 + sqlite-vec</text>
+    <text x="64" y="740">later: OpenSearch + S3 Vectors</text>
+    <text x="64" y="764">or Aurora pgvector</text>
+  </g>
+
+  <rect x="1160" y="620" width="400" height="160" rx="18" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+  <text x="1184" y="660" font-size="22" font-weight="700" fill="#0B1F3A">Indexer</text>
+  <g font-size="16" fill="#475569">
+    <text x="1184" y="692">POC: parses OpenSpec directly</text>
+    <text x="1184" y="716">later: SDD adapter → neutral schema</text>
+    <text x="1184" y="740">chunk per requirement / scenario → embed</text>
+    <text x="1184" y="764">metadata: repo · change · status · SHA</text>
+  </g>
+
+  <!-- arrows -->
+  <g stroke="#0B1F3A" stroke-width="2.5" fill="none">
+    <line x1="444" y1="420" x2="594" y2="420" marker-end="url(#ar-arrow)"/>
+    <line x1="1004" y1="420" x2="1154" y2="420" marker-end="url(#ar-arrow)"/>
+    <line x1="800" y1="338" x2="800" y2="226" marker-end="url(#ar-arrow)"/>
+    <line x1="240" y1="338" x2="240" y2="226" marker-end="url(#ar-arrow)"/>
+    <line x1="1360" y1="502" x2="1360" y2="614" marker-end="url(#ar-arrow)"/>
+    <line x1="1156" y1="700" x2="446" y2="700" marker-end="url(#ar-arrow)"/>
+    <line x1="240" y1="506" x2="240" y2="614" marker-start="url(#ar-arrow)" marker-end="url(#ar-arrow)"/>
+  </g>
+
+  <!-- arrow labels -->
+  <g font-size="15" font-weight="600" fill="#0B1F3A" stroke="#FFFFFF" stroke-width="6" paint-order="stroke">
+    <text x="519" y="406" text-anchor="middle">starts runs</text>
+    <text x="1079" y="406" text-anchor="middle">spec deltas (PR)</text>
+    <text x="816" y="287">transcripts · verify results</text>
+    <text x="256" y="287">stage · Q&amp;A · approvals</text>
+    <text x="1376" y="565">webhook on push</text>
+    <text x="800" y="688" text-anchor="middle">chunks + embeddings</text>
+    <text x="256" y="565">hybrid search (keyword + semantic)</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="14" fill="#475569">
+    <rect x="40" y="806" width="34" height="22" rx="6" fill="#0D9488"/>
+    <text x="84" y="822">Source of truth</text>
+    <rect x="240" y="806" width="34" height="22" rx="6" fill="#F0FDFA" stroke="#0D9488" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="284" y="822">Derived · rebuildable</text>
+    <rect x="470" y="806" width="34" height="22" rx="6" fill="#0B1F3A"/>
+    <text x="514" y="822">Your agent</text>
+    <rect x="640" y="806" width="34" height="22" rx="6" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="2"/>
+    <text x="684" y="822">Component</text>
+    <text x="1560" y="822" text-anchor="end">Each box: prototype choice now → AWS target later</text>
+  </g>
+</svg></div>
+</section>
+
+<!-- 12 Storage -->
+<section class="slide" aria-label="Storage and hybrid search">
+  <p class="kicker">06 · Storage and hybrid search</p>
+  <h2>One job per store, git as the truth</h2>
+  <table>
+    <tr><th style="width:18%">Store</th><th style="width:38%">Role</th><th style="width:20%">POC</th><th>Target</th></tr>
+    <tr><td>Spec store</td><td class="hi">Source of truth: specs, changes, archive, PR approvals</td><td>GitHub repo</td><td>GitHub repo</td></tr>
+    <tr><td>Workflow state</td><td>Stage, Q&amp;A, approvals with spec + code SHA, run metadata</td><td>SQLite</td><td>DynamoDB</td></tr>
+    <tr><td>Run evidence</td><td>Transcripts, logs, verify bundles</td><td>Local files</td><td>S3, versioned (+ Object Lock)</td></tr>
+    <tr><td>Search index</td><td>Derived hybrid index, rebuildable from git</td><td>SQLite FTS5 + sqlite-vec</td><td>OpenSearch + S3 Vectors, or Aurora pgvector</td></tr>
+  </table>
+  <div class="grid g3" style="margin-top:32px">
+    <div class="card teal"><h3>Why hybrid</h3><p>People search for exact names and change IDs (keyword) as well as intent (semantic).</p></div>
+    <div class="card teal"><h3>Chunk by structure</h3><p>One chunk per requirement and scenario, tagged with repo, capability, change, status and SHA.</p></div>
+    <div class="card teal"><h3>Keep history</h3><p>Index archived changes too, ranked lower: “why did we change this?” is a key query.</p></div>
+  </div>
+</section>
+
+<!-- 13 Central store -->
+<section class="slide" aria-label="Central spec store decision">
+  <p class="kicker">06 · Storage and hybrid search</p>
+  <h2>Decision: specs live in a central store</h2>
+  <div class="grid g-7-5">
+    <div class="grid" style="gap:24px">
+      <div class="card accent"><h3>1 · Repo owners stay in control</h3><p>Owners often reject AI tooling pushed into their repositories. The process works whether or not a team adopts it.</p></div>
+      <div class="card accent"><h3>2 · Enterprise pattern discovery</h3><p>Specs from every team in one index reveal duplicate capabilities, recurring decisions and scenarios that keep failing verify.</p></div>
+      <div class="card accent"><h3>3 · Free to change SDD tools</h3><p>A neutral store keeps us independent of any one tool's format.</p></div>
+    </div>
+    <div class="card navy">
+      <h3>How we keep traceability</h3>
+      <ul>
+        <li><strong>Change-ID trailer</strong> on code commits and PRs, e.g. <code style="background:#12305A;color:#99F6E4">Spec-Change: add-rate-limiting</code></li>
+        <li><strong>Approval records</strong> hold both the spec SHA and the code SHA</li>
+        <li><strong>CODEOWNERS</strong> per capability folder, so each team approves its own specs</li>
+      </ul>
+      <p style="margin-top:24px;color:#99F6E4">The store indexes and governs; it never becomes a bottleneck owned by one platform group.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 14 Comparison -->
+<section class="slide" aria-label="SDD tools compared">
+  <p class="kicker">07 · SDD tools and adapter layer</p>
+  <h2 style="margin-bottom:32px">Four open-source SDD tools compared</h2>
+  <table style="font-size:19px">
+    <tr><th style="width:15%"></th><th>OpenSpec</th><th>Spec Kit (GitHub)</th><th>BMAD Method</th><th>Superpowers</th></tr>
+    <tr><td>Core idea</td><td class="hi">Living specs + change deltas</td><td>Spec → plan → tasks per feature, under a constitution</td><td>Agile team of agent roles: PM, architect, dev, QA</td><td>Skills enforcing brainstorm → plan → TDD build</td></tr>
+    <tr><td>Main artifacts</td><td class="hi">proposal, delta specs, design, tasks</td><td>constitution, spec, plan, tasks</td><td>PRD, architecture, epics &amp; stories</td><td>design doc, implementation plan</td></tr>
+    <tr><td>Current-system spec</td><td class="hi">Yes: deltas merge on archive</td><td>Per feature; upkeep is up to you</td><td>PRD + architecture docs</td><td>No: per-task docs</td></tr>
+    <tr><td>Verify / quality</td><td class="hi">verify before archive</td><td>analyze before build, converge after</td><td>Code review + QA agent</td><td>Red-green TDD, review between batches</td></tr>
+    <tr><td>Brownfield fit</td><td class="hi">Strong (deltas)</td><td>Medium</td><td>Medium, heavier setup</td><td>Strong for task-level work</td></tr>
+    <tr><td>Weight</td><td class="hi">Light</td><td>Medium</td><td>Heavy</td><td>Light to medium</td></tr>
+    <tr><td>Adapter effort</td><td class="hi">Easy: Requirement / Scenario markers</td><td>Medium: templated sections</td><td>Harder: long prose docs</td><td>Harder: no requirement IDs</td></tr>
+  </table>
+  <p class="note">OpenSpec chosen for the POC. Superpowers' TDD and review discipline can complement it during apply; its “SDD” means subagent-driven development. Kiro (AWS) is spec-driven but proprietary, so not compared. Ratings are judgement calls.</p>
+</section>
+
+<!-- 15 Adapter -->
+<section class="slide" aria-label="Adapter layer">
+  <p class="kicker">07 · SDD tools and adapter layer</p>
+  <h2>Adapter layer <span style="color:var(--teal)">(optional for the POC)</span></h2>
+  <div class="grid g3">
+    <div class="card">
+      <span class="tag">Adapter interface</span>
+      <h3>One per tool, read-only</h3>
+      <ul>
+        <li><code>detect(store)</code> · <code>parse(change)</code> → neutral records with source file:line</li>
+        <li><code>stage_map</code> tool stage → our stage</li>
+        <li><code>command(stage)</code> → tool invocation</li>
+        <li>Fidelity score per record</li>
+      </ul>
+    </div>
+    <div class="card navy">
+      <span class="tag" style="background:var(--teal);color:#fff">Neutral schema</span>
+      <h3>The only thing downstream sees</h3>
+      <ul>
+        <li><strong>Change</strong>: id · intent · status · tool</li>
+        <li><strong>Requirement</strong>: text · op · capability</li>
+        <li><strong>Scenario</strong>: given · when · then</li>
+        <li><strong>Decision</strong>: context · choice · alternatives</li>
+        <li><strong>Task</strong> and <strong>Evidence</strong>: status · tests · SHA</li>
+      </ul>
+    </div>
+    <div class="card teal">
+      <span class="tag">POC rule</span>
+      <h3>Cost nothing now</h3>
+      <p>Keep OpenSpec parsing in one module that emits plain records. If a second tool arrives, that module becomes the OpenSpec adapter.</p>
+      <p style="margin-top:18px">Prose-heavy tools need LLM-assisted extraction, confirmed by a human, plus golden fixtures per tool.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 16 Metrics -->
+<section class="slide" aria-label="Measuring confidence">
+  <p class="kicker">08 · Measuring confidence</p>
+  <h2>Turn “I hope” into evidence</h2>
+  <div class="grid g-7-5">
+    <div class="card">
+      <h3>Per-change metrics</h3>
+      <ul class="steps">
+        <li>Defects that escape after archive</li>
+        <li>Rework and reverted changes</li>
+        <li>Verify findings caught before handover</li>
+        <li>Share of scenarios covered by tests</li>
+        <li>Time spent in clarification</li>
+      </ul>
+    </div>
+    <div class="grid" style="gap:24px">
+      <div class="card navy"><h3>Baseline now</h3><p>Capture the first weeks of use, then compare after a quarter.</p></div>
+      <div class="card accent"><h3>Watch the ceremony</h3><p>Too many steps bring back skipping. Use a light path for small fixes and the full flow for risky changes.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 17 Next steps -->
+<section class="slide" aria-label="Next steps">
+  <p class="kicker">08 · Next steps</p>
+  <h2>Next steps and open questions</h2>
+  <div class="grid g-7-5">
+    <div class="card">
+      <h3>Next steps for the POC</h3>
+      <ul class="steps">
+        <li>Hybrid search on SQLite FTS5 + sqlite-vec, chunked per requirement</li>
+        <li>Verify in a separate context; record scenario → test → result</li>
+        <li>Bind approvals to spec SHA + code SHA</li>
+        <li>Adopt the change-ID trailer and CODEOWNERS per capability</li>
+        <li>Start the metrics baseline</li>
+      </ul>
+    </div>
+    <div class="grid" style="gap:24px">
+      <div class="card teal"><span class="tag navy">Decided</span><p><strong>Central spec store</strong>, outside target repos.</p></div>
+      <div class="card"><span class="tag">Open</span><ul><li>Which embedding model: Bedrock Titan v2, Cohere or local?</li><li>Search scope: all repos or per team?</li><li>When to move SQLite → DynamoDB and files → S3?</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- 18 Sources -->
+<section class="slide dark" aria-label="Sources">
+  <p class="kicker">Thank you</p>
+  <h2>Sources</h2>
+  <div class="grid g2" style="gap:14px 64px">
+    <ul style="color:#CBD5E1">
+      <li style="color:#CBD5E1;font-size:21px">The New Stack: “The code confidence gap nobody's talking about” (Oct 2026)</li>
+      <li style="color:#CBD5E1;font-size:21px">Andrew Carlson: “Confidence Engineering” (Substack, 2026)</li>
+      <li style="color:#CBD5E1;font-size:21px">Salesforce Engineering: “Why AI-Generated Code Is Easy but Engineering Trust Is Hard”</li>
+      <li style="color:#CBD5E1;font-size:21px">O'Reilly Radar: “AI is writing our code faster than we can verify it”</li>
+      <li style="color:#CBD5E1;font-size:21px">AWS: Amazon S3 Vectors general availability (Dec 2025)</li>
+    </ul>
+    <ul style="color:#CBD5E1">
+      <li style="color:#CBD5E1;font-size:21px">OpenSpec docs: OPSX workflow (openspec.dev)</li>
+      <li style="color:#CBD5E1;font-size:21px">GitHub Spec Kit documentation (github.github.com/spec-kit)</li>
+      <li style="color:#CBD5E1;font-size:21px">BMAD Method releases (github.com/bmad-code-org/BMAD-METHOD)</li>
+      <li style="color:#CBD5E1;font-size:21px">Superpowers (github.com/obra/superpowers)</li>
+    </ul>
+  </div>
+</section>
+
+</main>
+<div id="progress"></div>
+<div id="help" role="dialog" aria-label="Keyboard shortcuts">
+  <div class="box">
+    <h4>Keyboard shortcuts</h4>
+    <table>
+      <tr><td><kbd>→</kbd> <kbd>↓</kbd> <kbd>Space</kbd> <kbd>PgDn</kbd></td><td>Next slide</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>PgUp</kbd> <kbd>Backspace</kbd></td><td>Previous slide</td></tr>
+      <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>First / last slide</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Table of contents</td></tr>
+      <tr><td>number + <kbd>Enter</kbd></td><td>Go to slide</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Toggle full screen</td></tr>
+      <tr><td><kbd>?</kbd> / <kbd>Esc</kbd></td><td>Show / hide this help</td></tr>
+    </table>
+  </div>
+</div>
+<script>
+(function () {
+  var deck = document.getElementById('deck');
+  var slides = Array.prototype.slice.call(deck.querySelectorAll('.slide'));
+  var bar = document.getElementById('progress');
+  var help = document.getElementById('help');
+  var total = slides.length, cur = 0, typed = '';
+  var TITLE = 'Confidence Engineering with SDD';
+
+  slides.forEach(function (s, i) {
+    if (i === 0) return;
+    var f = document.createElement('div');
+    f.className = 'foot';
+    f.innerHTML = '<span>' + TITLE + '</span><span><b>' + String(i + 1).padStart(2, '0') + '</b> / ' + String(total).padStart(2, '0') + '</span>';
+    s.appendChild(f);
+  });
+
+  function fit() {
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    deck.style.transform = 'translate(-50%, -50%) scale(' + s + ')';
+  }
+  function go(n, push) {
+    n = Math.max(0, Math.min(total - 1, n));
+    slides[cur].classList.remove('active');
+    slides[cur].setAttribute('aria-hidden', 'true');
+    cur = n;
+    slides[cur].classList.add('active');
+    slides[cur].removeAttribute('aria-hidden');
+    bar.style.width = ((cur + 1) / total * 100) + '%';
+    if (push !== false && location.hash !== '#' + (cur + 1)) history.replaceState(null, '', '#' + (cur + 1));
+  }
+  function fromHash() {
+    var n = parseInt(location.hash.replace('#', ''), 10);
+    return isNaN(n) ? 0 : n - 1;
+  }
+  function fullscreen() {
+    if (!document.fullscreenElement) { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen(); }
+    else if (document.exitFullscreen) document.exitFullscreen();
+  }
+
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var k = e.key;
+    if (help.classList.contains('open') && (k === 'Escape' || k === '?')) { help.classList.remove('open'); e.preventDefault(); return; }
+    if (/^[0-9]$/.test(k)) { typed += k; return; }
+    if (k === 'Enter' && typed) { go(parseInt(typed, 10) - 1); typed = ''; e.preventDefault(); return; }
+    typed = '';
+    switch (k) {
+      case 'ArrowRight': case 'ArrowDown': case 'PageDown': case ' ': go(cur + 1); break;
+      case 'ArrowLeft': case 'ArrowUp': case 'PageUp': case 'Backspace': go(cur - 1); break;
+      case 'Home': go(0); break;
+      case 'End': go(total - 1); break;
+      case 't': case 'T': go(1); break;
+      case 'f': case 'F': fullscreen(); break;
+      case '?': help.classList.add('open'); break;
+      case 'Escape': help.classList.remove('open'); return;
+      default: return;
+    }
+    e.preventDefault();
+  });
+
+  deck.addEventListener('click', function (e) {
+    var a = e.target.closest('[data-goto]');
+    if (a) { e.preventDefault(); go(parseInt(a.getAttribute('data-goto'), 10) - 1); return; }
+    if (e.target.closest('a')) return;
+    var rect = deck.getBoundingClientRect();
+    if (e.clientX - rect.left < rect.width * 0.3) go(cur - 1); else go(cur + 1);
+  });
+  help.addEventListener('click', function () { help.classList.remove('open'); });
+
+  var tx = null;
+  document.addEventListener('touchstart', function (e) { tx = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (tx === null) return;
+    var dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 50) go(cur + (dx < 0 ? 1 : -1));
+    tx = null;
+  });
+
+  window.addEventListener('resize', fit);
+  window.addEventListener('hashchange', function () { go(fromHash(), false); });
+  slides.forEach(function (s) { s.setAttribute('aria-hidden', 'true'); });
+  fit();
+  go(fromHash(), false);
+})();
+</script>
+</body>
+</html>

@@ -150,6 +150,17 @@ which) can be browsed, but its chat is off.
   **Archive**, for the change picked in the Changes view. The one that fits its
   phase is highlighted; none has to come before another. Hover to see what will be sent. **Save exploration** asks the agent to
   write the conversation's findings into a change's `explore.md`.
+- **Apply on several changes:** tick two or more in-progress changes in the Changes list and **Apply** runs them one after
+  another, each in a new conversation. They run in list order, except that a change runs after the ticked changes it must start
+  after. That is read from one line of its `tasks.md`, the first that begins with "Start after", with the names in backticks:
+  "Start after `add-login` and `add-users` are done." A dependency worded differently is not seen.
+  Just before each change starts, the engine checks those names. A prerequisite is done when it is archived or all its tasks
+  are ticked. If one is not done, or is not a known change, the change is **skipped** with the reason shown, and the queue goes
+  on. Changes that wait for each other are all skipped. A failed or stopped turn ends the queue. Apply on a single change does
+  not check this line.
+- **Request change** and **Approve** are links above each document of a change. Request change sends your comment, the change and
+  the document to the agent (`/openspec-update-change`); an archived change does not offer it. For approvals see
+  [Decisions](#decisions).
 - The line above the chat names the change picked in the **Changes** view and its phase: explore, design, build or archive. Both are
   sent with each message. In the other views no change is selected. The phase blocks nothing.
 - **Permissions:** what your settings already allow runs. Anything else is shown in full with **Allow once**, **Allow session** (that tool with that command or file) or **Deny**, and waits for you. The agent's questions appear the same way.
@@ -182,6 +193,34 @@ which) can be browsed, but its chat is off.
 pip install -e '.[sdk]'
 OPENSPEC_UI_RUNNER=sdk openspec-ui serve
 ```
+
+### Decisions
+
+Decisions are kept in `openspec/decisions.yaml` of the repo's OpenSpec root, for you to commit. The file is the record, not the
+database; no file means no decisions. The **Decisions** view lists them, pending ones first, and the view picker shows how many
+are pending.
+
+- **The agent's questions** are added as pending, and the agent waits. Answer in the chat or in the Decisions view. If the turn no
+  longer waits, because you stopped it or the engine restarted, the question stays pending and your answer is sent as the next
+  message of the repo's conversation. Permission requests are only logged; they are not decisions.
+- **Approve** records that you approved one document (proposal, design, tasks or a spec delta) as it is now. It is optional,
+  nothing waits for it, and there is no approval of a whole change. If the document is edited later, the page says it changed
+  since approval. If it changed after the page showed it, Approve is refused, so read it again first.
+- **By hand:** a file with one list named `decisions`. A pending entry needs an `id`, a `status` and a `question`:
+
+  ```yaml
+  decisions:
+  - id: ship-friday
+    status: pending          # pending | answered | approved
+    change: add-login        # optional
+    question: Ship on Friday?
+    options: [Ship, Wait]    # optional
+  ```
+
+  Answering such an entry records the answer and starts no agent. The Console adds entries and fills pending ones, and never
+  changes a resolved one. It rewrites the file when it does, so YAML comments are lost. A file it cannot read is reported
+  and left as it is.
+- The agent is told not to edit entries. That is an instruction, not a lock.
 
 ## Demo without the agent
 

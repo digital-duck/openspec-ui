@@ -33,9 +33,16 @@ LINK_STYLE = """<style>
 
 
 def get_client() -> ApiClient:
-    """The page's client. Tests seed `st.session_state['_client']`."""
-    if "_client" not in st.session_state:
-        st.session_state["_client"] = ApiClient(os.environ.get("OPENSPEC_UI_API_URL", "http://127.0.0.1:8000"))
+    """The page's client. Tests seed `st.session_state['_client']`.
+
+    A client kept from before `client.py` was edited lacks the new methods, so it is replaced by one of the class now loaded."""
+    from openspec_ui.ui.client import ApiClient as Current  # looked up now: Streamlit reloads edited modules
+
+    kept = st.session_state.get("_client")
+    if kept is None:
+        st.session_state["_client"] = Current(os.environ.get("OPENSPEC_UI_API_URL", "http://127.0.0.1:8000"))
+    elif not isinstance(kept, Current):  # a subclass of the loaded class is fine
+        st.session_state["_client"] = Current(kept.base_url, http=kept._http)
     return st.session_state["_client"]
 
 

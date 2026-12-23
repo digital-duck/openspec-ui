@@ -81,6 +81,21 @@ class ApiClient:
     def chat_new(self, repo: str) -> dict:
         return self._call("POST", "/chat/new", json={"repo": repo})
 
+    def request_change(self, repo: str, change: str, document: str, comment: str) -> dict:
+        return self._call("POST", "/chat/request-change",
+                          json={"repo": repo, "change": change, "document": document, "comment": comment})
+
+    # decisions
+    def decisions(self, repo: str) -> dict:
+        return self._call("GET", "/decisions", params={"repo": repo})
+
+    def decide(self, repo: str, decision_id: str, answers: dict) -> dict:
+        return self._call("POST", "/decisions/answer", json={"repo": repo, "id": decision_id, "answers": answers})
+
+    def approve(self, repo: str, change: str, document: str, fingerprint: str) -> dict:
+        return self._call("POST", "/decisions/approve",
+                          json={"repo": repo, "change": change, "document": document, "fingerprint": fingerprint})
+
     # the Chat Log
     def log_sessions(self, repo: Optional[str] = None, change: Optional[str] = None,
                      since: Optional[str] = None, q: Optional[str] = None) -> dict:

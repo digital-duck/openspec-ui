@@ -16,13 +16,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from . import actions
+from . import actions, decisions
 from .app_settings import AppSettings, Effective, SettingsError
 from .agent.base import QUESTION_TOOL, ChatRunner, Reply, RunnerUnavailable, TurnRequest, agent_env
 from .config import Settings
+from .decisions import DecisionError
 from .db.models import ChatEvent, ChatSession, ChatTurn, utcnow
 from .destructive import looks_destructive
 from .phase import applied, phase
+from .prerequisites import blocked, ordered, prerequisites
 from .roadmap import RoadmapError, RoadmapTool
 from .runner.events import EventKind
 
@@ -80,7 +82,7 @@ class _Pending:
 class _Queue:
     """Changes to apply one after another. In memory only: a restart drops it and nothing resumes it."""
 
-    items: list[dict[str, str]]  # {"change", "state": waiting | running | done | failed | stopped | not_run}
+    items: list[dict[str, str]]  # {"change", "state": waiting | running | done | failed | stopped | skipped | not_run}, "reason" if skipped
     active: bool = True
     cancelled: bool = False
     reason: Optional[str] = None
@@ -95,6 +97,7 @@ class _Live:
     loaded: bool = False
     seq: int = -1
     running: bool = False
+    asking: tuple[Optional[Path], Optional[str], str] = (None, None, "")  # the turn's OpenSpec root, change and phase
     folder: Optional[Path] = None  # the resolved code folder of the latest turn; what a busy repo holds
     runner: Optional[ChatRunner] = None
     task: Optional[asyncio.Task] = None
@@ -208,9 +211,16 @@ class ChatService:
             "warning": live.warning, "change": change, "phase": phase_now, "accept_all": live.accept_all,
             "session": str(live.session.id) if live.session else None,
             "last_seq": live.seq if live.session else -1,
-            "pending": [p.item for p in live.pending.values()],
+            "pending": [p.item for p in live.pending.values()], "decisions": self._decisions_summary(Path(store["store"])),
             "events": [{"seq": e.seq, "kind": e.kind, "data": e.payload, "at": e.created_at.isoformat()} for e in events],
         }
+
+    @staticmethod
+    def _decisions_summary(root: Path) -> dict[str, Any]:
+        try:
+            return {"pending": decisions.pending_count(root), "error": None}
+        except DecisionError as e:
+            return {"pending": 0, "error": str(e)}
 
     async def act(self, repo: str, action: str, change: Optional[str] = None, name: Optional[str] = None) -> dict[str, Any]:
         """A workflow button: send what it stands for."""
@@ -256,7 +266,7 @@ class ChatService:
             request = TurnRequest(cwd=code, prompt=f"{message}\n\n[Console: {selected}; phase {current}]",
                                   session_id=live.session.agent_session_id, model=config.model, effort=config.effort,
                                   add_dirs=() if root.is_relative_to(code) else (root,))
-            live.runner = runner
+            live.runner, live.asking = runner, (root, change, current)
             live.task = asyncio.create_task(self._drive(repo, live, runner, request, change, current))
         except BaseException:
             live.running = False
@@ -264,8 +274,8 @@ class ChatService:
         return {"started": True}
 
     async def apply_many(self, repo: str, changes: list[str]) -> dict[str, Any]:
-        """Apply the given in-progress changes one after another, each in a new conversation. The first turn that does not
-        finish ends the queue. Accept All, if the user turned it on, stays on."""
+        """Apply the given in-progress changes one after another, each in a new conversation and after those it must
+        start after. A change whose prerequisite is not done is skipped. The first turn that does not finish ends the queue. Accept All, if the user turned it on, stays on."""
         names = list(dict.fromkeys(c.strip() for c in changes if c.strip()))
         if not names:
             raise ChatError("Tick at least one change")
@@ -286,8 +296,10 @@ class ChatService:
         folder = Path(store["path"]).resolve()
         self._check_room(repo, folder, self._config().max_turns)
         live.folder = folder
+        root = Path(store["store"])
+        names = ordered(names, {n: prerequisites(root, n) for n in names})
         live.queue = queue = _Queue([{"change": n, "state": "waiting"} for n in names])
-        queue.task = asyncio.create_task(self._run_queue(repo, live, queue, Path(store["store"])))
+        queue.task = asyncio.create_task(self._run_queue(repo, live, queue, root))
         return {"started": True, "queue": queue_view(queue)}
 
     async def _run_queue(self, repo: str, live: _Live, queue: _Queue, root: Path) -> None:
@@ -296,6 +308,10 @@ class ChatService:
                 if queue.cancelled:
                     queue.reason = queue.reason or "stopped by the user"
                     break
+                # looked up now, not at the start: an earlier turn of this queue may have finished the prerequisite
+                if why := blocked(root, item["change"], [i["change"] for i in queue.items]):
+                    item["state"], item["reason"] = "skipped", why
+                    continue
                 item["state"] = "running"
                 try:
                     message = actions.prompt("apply", repo, root, item["change"])
@@ -393,6 +409,12 @@ class ChatService:
                 else {"id": ask_id, "kind": "permission", "tool": tool, "input": inp, "destructive": destructive})
         pending = live.pending[ask_id] = _Pending(item, asyncio.get_running_loop().create_future())
         self._record(repo, live, "question" if question else "permission_request", item)
+        if question:  # a permission request is not a decision about the work: it is only logged
+            root, change, stage = live.asking
+            try:
+                decisions.ask(root, ask_id, item["questions"], change, stage, str(live.session.id))
+            except DecisionError as e:  # the user can still answer in the chat
+                live.warning = f"A question could not be recorded as a decision: {e}"
         try:
             answer = await pending.future
         finally:
@@ -413,9 +435,11 @@ class ChatService:
             raise ChatError("Nothing is waiting for that answer any more")
         item = pending.item
         if item["kind"] == "question":
-            wanted = [q.get("question") for q in item["questions"]]
-            if not answers or any(not str(answers.get(q, "")).strip() for q in wanted):
-                raise ChatError("Answer every question")
+            answers = self._full_answers(item["questions"], answers)
+            try:
+                decisions.resolve(live.asking[0], ask_id, answers, self.settings.user_id)
+            except DecisionError as e:  # the agent still gets the answer
+                live.warning = f"An answer could not be recorded as a decision: {e}"
             self._record(repo, live, "answer", {"answers": answers})
             pending.future.set_result(answers)
         else:
@@ -425,6 +449,83 @@ class ChatService:
             pending.future.set_result(decision)
         live.pending.pop(ask_id, None)
         return {"answered": True}
+
+    @staticmethod
+    def _full_answers(questions: list[dict[str, Any]], answers: Optional[dict[str, str]]) -> dict[str, str]:
+        wanted = [q.get("question") for q in questions]
+        if not answers or any(not str(answers.get(q, "")).strip() for q in wanted):
+            raise ChatError("Answer every question")
+        return {q: answers[q] for q in wanted}
+
+    # --- decisions
+
+    async def decisions(self, repo: str) -> dict[str, Any]:
+        root = Path((await asyncio.to_thread(self.roadmaps.store, repo))["store"])
+        try:
+            entries, error = decisions.listed(root), None
+        except DecisionError as e:
+            entries, error = [], str(e)
+        return {"repo": repo, "path": str(decisions.file_of(root)), "error": error, "entries": entries,
+                "pending": sum(e["status"] == decisions.PENDING for e in entries)}
+
+    async def decide(self, repo: str, decision_id: str, answers: Optional[dict[str, str]]) -> dict[str, Any]:
+        """Answer a pending decision. A turn that waits for it goes on. If none does (it was stopped, or the engine
+        restarted), the answer is sent as the next message. One written outside the Console is only recorded."""
+        root = Path((await asyncio.to_thread(self.roadmaps.store, repo))["store"])
+        live = self._live(repo)
+        if decision_id in live.pending:
+            return {**self.answer(repo, decision_id, answers=answers), "sent": True}
+        entry = decisions.pending(root, decision_id)
+        answers = self._full_answers(entry["questions"], answers)
+        sent = bool(entry["conversation"])
+        if sent:  # first, so an answer the agent cannot get now stays pending
+            await self.send(repo, actions.late_answer(entry, answers), entry["change"])
+        decisions.resolve(root, decision_id, answers, self.settings.user_id)
+        return {"answered": True, "sent": sent}
+
+    async def _document(self, repo: str, change: str, document: str) -> dict[str, Any]:
+        found = await asyncio.to_thread(self.roadmaps.documents, repo, "change", change)
+        wanted = next((d for d in found["documents"] if d["label"] == document and d["text"] is not None), None)
+        if wanted is None:
+            raise ChatError(f"{change} has no {document} document; click Refresh")
+        return wanted
+
+    async def approve(self, repo: str, change: str, document: str, mark: str) -> dict[str, Any]:
+        """Approve one document as the user saw it. Nothing waits for an approval."""
+        if not decisions.approvable(document):
+            raise ChatError(f"{document} is not a document to approve")
+        store = await asyncio.to_thread(self.roadmaps.store, repo)
+        found = await self._document(repo, change, document)
+        if decisions.fingerprint(found["text"]) != mark:
+            raise ChatError(f"The {document} changed since this page showed it. Read it again before approving.")
+        root = Path(store["store"])
+        decisions.approve(root, change, document, self._phase(repo, self._live(repo), store, change), mark, self.settings.user_id)
+        return {"approved": True}
+
+    async def request_change(self, repo: str, change: str, document: str, comment: str) -> dict[str, Any]:
+        store = await asyncio.to_thread(self.roadmaps.store, repo)
+        found = await self._document(repo, change, document)
+        try:
+            message = actions.change_request(repo, Path(store["store"]), change, document, found["path"], comment)
+        except ValueError as e:
+            raise ChatError(str(e)) from None
+        return await self.send(repo, message, change)
+
+    async def documents(self, repo: str, kind: str, name: str) -> dict[str, Any]:
+        """The documents of a change or spec; those of a change that can be approved say whether they are."""
+        found = await asyncio.to_thread(self.roadmaps.documents, repo, kind, name)
+        found["decisions_error"] = None
+        if kind == "change":
+            root = Path((await asyncio.to_thread(self.roadmaps.store, repo))["store"])
+            for d in found["documents"]:
+                if d["text"] is None or not decisions.approvable(d["label"]):
+                    continue
+                d["fingerprint"], d["approval"] = decisions.fingerprint(d["text"]), None
+                try:
+                    d["approval"] = decisions.approval(root, name, d["label"], d["fingerprint"])
+                except DecisionError as e:
+                    found["decisions_error"] = str(e)
+        return found
 
     async def accept_all(self, repo: str, on: bool) -> dict[str, Any]:
         """Allow the permission requests of this conversation without asking. Questions, and calls that look
