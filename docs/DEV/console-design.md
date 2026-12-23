@@ -266,23 +266,39 @@ software development practice, e.g. I have develop SPL - Structured Prompt Langu
 - https://arxiv.org/abs/2607.07727
 - https://arxiv.org/abs/2602.21257
 
-[AI] Why OpenSpec, or spec-driven development (SDD) in general, helps an AI coding agent. This is my view from how it works and from
-building this project; none of it is a measurement.
+It is also a great learning experience to see how AI coding agent works
+
+[AI] Why OpenSpec, or spec-driven development (SDD) in general, helps an AI coding agent. This is my view from how it works and from building this project; none of it is a measurement.
 
 - **Intent outlives the conversation.** An agent forgets between sessions, and long sessions get summarized. Proposal, design,
   specs and tasks are on disk, so a new session, or a different agent, starts from the same agreement.
 - **Mistakes are cheaper to fix in a plan.** This Console was re-planned several times (clone folder, one change split into two,
   blanket approval dropped). Each was an edit to text, with no code to undo.
-- **"Done" is defined before the code.** Each requirement has WHEN/THEN scenarios the agent can turn into tests, and you can
-  check the result against them instead of against its own summary.
+- **"Done" is defined before the code.** Follow BDD engineering principle, each requirement has WHEN/THEN scenarios the agent can turn into tests, and you can   check the result against them instead of against its own summary.
 - **Scope is explicit.** "Out of scope" and a task list limit the common failure of doing more, or quietly less, than asked.
 - **Context is selective.** The agent reads the specs that matter instead of inferring behaviour from the whole codebase.
 - **Review moves to where you add most.** Reading a page of requirements is faster than reading a large diff to work out what
   was intended.
 - **History explains why.** Archived changes and `decisions.yaml` record what was chosen, which `git log` alone often does not.
 
-**From my experience** (Wen): planning and book-keeping do cost more tokens, but without OpenSpec artifacts the agent spends
-tokens on discovery instead, and on a large code base I have seen Claude struggle and fail at maintenance.
+**An example: What the batch-apply work showed** (the changes `batch-apply-changes`, `order-batch-apply-by-dependency` and
+`limit-parallel-turns`, all 2026-12-23). Again my observation from building them, not a measurement.
+
+- **The design settled the risky choices before any code.** Where the queue lives (in the engine, not the page, so a closed
+  tab cannot lose or double-send it), a fresh conversation per change, and stop-on-failure were each written down with the
+  rejected alternative. Nobody had to rediscover them during the build or reverse them afterwards.
+- **A small follow-up stayed small.** Ordering by prerequisites came as its own change, a day later, because the first change
+  had a "Non-Goals" list that named it. The scope held and the second change was cheap to write.
+- **Each change cut a different way.** `limit-parallel-turns` began as an exploration (`explore.md`) and became a change
+  only after the questions were answered. Thinking first and committing later is the part that spares rework.
+- **The artifacts expose gaps.** Writing "Risks" forced the unpleasant case into the open: a queue without Accept All stalls
+  on its first prompt. We chose to warn about it, not block it, and the choice is on record.
+- **Specs carry an unglamorous rule across sessions.** "One turn per repo, and per code folder" and "state is in engine memory,
+  lost on restart" are stated once. A later session reading them does not need the earlier conversation.
+- **Limit seen:** the prerequisite is a prose line in `tasks.md`, which the engine parses. A differently worded dependency is
+  invisible. A convention in prose works only as long as people keep to it, and `openspec validate` cannot check it.
+
+**From my experience** (Wen): planning and book-keeping do cost more tokens, but without OpenSpec artifacts the agent spends tokens on re-discovery instead, and on a large code base I have seen Claude struggle and fail at maintenance and refactoring.
 
 So the comparison to make is not "with specs costs more up front", but the total for a change: planning, discovery, building
 and rework, and whether it succeeded at all.
@@ -294,10 +310,6 @@ and rework, and whether it succeeded at all.
   your review still do that.
 - Specs go stale if changes are not archived, and a stale spec misleads an agent more than none.
 
-**Connection to SPL** (from the two abstracts only). SPL states what a workflow should do declaratively, and
-[2607.07727](https://arxiv.org/abs/2607.07727) pairs probabilistic model steps with deterministic checks. SDD does something
-similar one level up: a written intent, a probabilistic agent, and checks on what it produces. SDD's checks are weaker, since
-scenarios are prose until turned into tests. The results in those papers are about SPL and say nothing about OpenSpec.
+**Connection to SPL** (from the two abstracts only). SPL states what a workflow should do declaratively, and [2607.07727](https://arxiv.org/abs/2607.07727) pairs probabilistic model steps with deterministic checks. SDD does something similar one level up: a written intent, a probabilistic agent, and checks on what it produces. SDD's checks are weaker, since scenarios are prose until turned into tests. The results in those papers are about SPL and say nothing about OpenSpec.
 
-**Testing the claim.** The log records duration and tokens per turn. To show savings we would also need a comparison, for
-example similar changes built with and without specs, counting tokens, your time, rework turns and defects found later.
+**Testing the claim.** The log records duration and tokens per turn. To show savings we would also need a comparison, for example similar changes built with and without specs, counting tokens, your time, rework turns and defects found later.

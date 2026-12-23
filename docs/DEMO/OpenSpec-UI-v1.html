@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why OpenSpec: spec-driven development for AI coding</title>
+<style>
+:root{
+  --ink:#14213D; --ink2:#1E2F55; --paper:#FBFBF8; --paper2:#F0EFE8;
+  --teal:#0E7C7B; --teal-soft:#D5ECEA; --amber:#E9A23B; --amber-soft:#FBEBCF; --red:#B4412F; --red-soft:#F6DDD8;
+  --body:#3F4A5E; --mute:#6B7487; --line:#D8D6CC;
+  --sans:Inter,"Segoe UI","Helvetica Neue",Arial,sans-serif; --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:#0b1224;overflow:hidden;font-family:var(--sans);color:var(--body)}
+#stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#deck{width:1920px;height:1080px;position:relative;transform-origin:center center;flex:none}
+.slide{position:absolute;inset:0;display:none;padding:96px 128px 128px;background:var(--paper);overflow:hidden}
+.slide.on{display:flex;flex-direction:column}
+.slide.dark{background:var(--ink);color:#C9D3E8}
+.slide.alt{background:var(--paper2)}
+.eyebrow{font-size:26px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--teal);margin-bottom:20px}
+.dark .eyebrow{color:var(--amber)}
+h1{font-size:104px;line-height:1.04;color:#fff;font-weight:800;letter-spacing:-.02em}
+h2{font-size:68px;line-height:1.1;color:var(--ink);font-weight:800;letter-spacing:-.015em;margin-bottom:44px;max-width:1500px}
+.dark h2{color:#fff}
+h3{font-size:34px;line-height:1.2;color:var(--ink);font-weight:700;margin-bottom:12px}
+.dark h3{color:#fff}
+p,li{font-size:32px;line-height:1.4}
+.sm{font-size:26px;line-height:1.4}
+.mute{color:var(--mute)}
+b{color:var(--ink);font-weight:700}
+.dark b{color:#fff}
+code{font-family:var(--mono);font-size:.86em;background:var(--teal-soft);color:#08504F;padding:2px 10px;border-radius:6px}
+.dark code{background:#27406F;color:#CFE8FF}
+.footer{position:absolute;left:128px;right:128px;bottom:48px;height:30px;display:flex;justify-content:space-between;font-size:24px;color:var(--mute)}
+.dark .footer{color:#8FA0C4}
+.row{display:flex;gap:32px}
+.col{flex:1;display:flex;flex-direction:column}
+.card{background:#fff;border:2px solid var(--line);border-radius:18px;padding:32px 36px}
+.alt .card{background:var(--paper)}
+.card.hi{border-color:var(--teal);box-shadow:0 0 0 4px var(--teal-soft)}
+.dark .card{background:var(--ink2);border-color:#34497A}
+.tag{display:inline-block;align-self:flex-start;font-size:24px;font-weight:700;padding:4px 16px;border-radius:999px;margin-bottom:16px}
+.tag.t{background:var(--teal-soft);color:#08504F}.tag.a{background:var(--amber-soft);color:#6B4300}.tag.r{background:var(--red-soft);color:#7C2315}
+ul{padding-left:0;list-style:none}
+ul.dot li{position:relative;padding-left:40px;margin-bottom:16px}
+ul.dot li::before{content:"";position:absolute;left:6px;top:.55em;width:14px;height:14px;border-radius:50%;background:var(--teal)}
+.dark ul.dot li::before{background:var(--amber)}
+ul.pro li::before{background:var(--teal)}ul.con li::before{background:var(--red)}
+.big{font-size:150px;font-weight:800;color:var(--ink);line-height:1;letter-spacing:-.03em}
+.dark .big{color:#fff}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;vertical-align:top;padding:16px 20px;font-size:25px;line-height:1.35;border-bottom:2px solid var(--line)}
+th{font-size:25px;color:var(--ink);background:var(--paper2);font-weight:800}
+td:first-child{font-weight:700;color:var(--ink);width:210px}
+td.us,th.us{background:var(--teal-soft)}
+.flow{display:flex;align-items:stretch;gap:0}
+.step{flex:1;border-radius:18px;padding:30px 28px;background:#fff;border:2px solid var(--line)}
+.step h3{font-size:36px}.step .sm{color:var(--body)}
+.arrow{width:64px;display:flex;align-items:center;justify-content:center;font-size:52px;color:var(--teal);font-weight:800}
+.quote{font-size:44px;line-height:1.3;color:#fff;font-weight:600;border-left:10px solid var(--amber);padding-left:40px}
+.tl{display:grid;grid-template-columns:200px 1fr;row-gap:0}
+.tl div{padding:26px 0;border-bottom:2px solid var(--line);font-size:32px}
+.tl .d{font-family:var(--mono);color:var(--mute);font-size:25px;padding-top:30px}
+.toc{display:flex;flex-direction:column}
+.toc a{display:flex;align-items:center;gap:32px;padding:10px 8px;border-bottom:2px solid var(--line);cursor:pointer;text-decoration:none}
+.toc .n{width:56px;height:56px;border-radius:50%;background:var(--teal);color:#fff;font-size:30px;font-weight:800;display:flex;align-items:center;justify-content:center;flex:none}
+.toc .t{flex:1;font-size:38px;font-weight:700;color:var(--ink)}
+.toc small{display:block;font-size:26px;font-weight:400;color:var(--mute);margin-top:2px}
+.toc .p{font-family:var(--mono);font-size:28px;color:var(--mute)}
+#bar{position:fixed;left:0;top:0;height:6px;background:var(--amber);width:0;z-index:5;transition:width .2s}
+#toc-btn{position:fixed;right:18px;bottom:36px;z-index:5;font:600 14px var(--sans);color:#fff;background:#0E7C7B;border:0;border-radius:999px;padding:7px 16px;cursor:pointer;opacity:.9}
+#toc-btn:hover{opacity:1;background:#0A5F5E}
+#hint{position:fixed;right:18px;bottom:12px;font:13px var(--sans);color:#7e8cab;z-index:5}
+#notes{position:fixed;left:0;right:0;bottom:0;background:#0b1224ee;color:#dbe4f7;font:18px/1.45 var(--sans);padding:16px 32px;display:none;z-index:6;max-height:30vh;overflow:auto}
+aside{display:none}
+@media print{
+  html,body{overflow:visible;height:auto;background:#fff}
+  #stage{position:static;display:block}
+  #deck{transform:none!important;width:auto;height:auto}
+  .slide{display:flex!important;flex-direction:column;position:relative;width:1920px;height:1080px;page-break-after:always;break-after:page}
+  #bar,#hint,#notes,#toc-btn{display:none!important}
+  @page{size:1920px 1080px;margin:0}
+}
+</style>
+</head>
+<body>
+<div id="bar"></div>
+<div id="stage"><div id="deck">
+
+<!-- 1 COVER -->
+<section class="slide dark" id="s1" style="justify-content:center">
+  <div class="eyebrow">Team pitch · January 2027</div>
+  <h1>Spec-driven development<br>for AI coding</h1>
+  <p style="font-size:48px;color:#C9D3E8;margin-top:40px;max-width:1300px;line-height:1.3">Why we should adopt <b>OpenSpec</b>, and what building the OpenSpec Console with it taught us</p>
+  <div class="footer"><span>Wen Gong</span><span>openspec-ui · docs/DEMO</span></div>
+  <aside>Open with the ask: by the end I want agreement to run a small OpenSpec pilot. Everything here comes from one real project, the OpenSpec Console, built over about nine days with OpenSpec itself.</aside>
+</section>
+
+<!-- 2 TOC -->
+<section class="slide alt" id="s-toc">
+  <div class="eyebrow">Agenda</div>
+  <h2 style="margin-bottom:20px">What we will cover</h2>
+  <div class="toc">
+    <a data-go="3"><span class="n">1</span><span class="t">Why spec-driven development<small>The problem, what SDD is, why it helps</small></span><span class="p">3</span></a>
+    <a data-go="6"><span class="n">2</span><span class="t">The landscape<small>Spec Kit, Superpowers, Kiro and OpenSpec side by side</small></span><span class="p">6</span></a>
+    <a data-go="8"><span class="n">3</span><span class="t">Why OpenSpec<small>Delta specs, brownfield fit, the loop</small></span><span class="p">8</span></a>
+    <a data-go="10"><span class="n">4</span><span class="t">Case study: the OpenSpec Console<small>How I used OpenSpec to build it</small></span><span class="p">10</span></a>
+    <a data-go="13"><span class="n">5</span><span class="t">Experience<small>From the human side and from the AI side</small></span><span class="p">13</span></a>
+    <a data-go="15"><span class="n">6</span><span class="t">Pros, cons and judgment<small>When to use it, when not to, what we can show</small></span><span class="p">15</span></a>
+    <a data-go="18"><span class="n">7</span><span class="t">The ask<small>A four-week pilot</small></span><span class="p">18</span></a>
+  </div>
+  <div class="footer"><span>Agenda</span><span>2</span></div>
+</section>
+
+<!-- 3 PROBLEM -->
+<section class="slide" id="s2">
+  <div class="eyebrow">The problem</div>
+  <h2>AI agents code fast. Without a written agreement, they drift.</h2>
+  <div class="row" style="flex:1;align-items:flex-start">
+    <div class="card col"><span class="tag r">Intent is lost</span><h3>The chat is the spec</h3><p class="sm">Requirements live in a conversation. Long sessions get summarized, and a new session starts from nothing.</p></div>
+    <div class="card col"><span class="tag r">Discovery is repeated</span><h3>Every task re-reads the code</h3><p class="sm">On a large code base the agent infers behaviour from source, guesses wrong, and spends tokens finding out.</p></div>
+    <div class="card col"><span class="tag r">Review is expensive</span><h3>You review a diff, not an intent</h3><p class="sm">Reading 800 changed lines to work out what was meant is slower than reading a page of requirements.</p></div>
+    <div class="card col"><span class="tag r">Scope creeps</span><h3>More, or quietly less</h3><p class="sm">With no written boundary the agent does extra work, or skips the hard part and reports success.</p></div>
+  </div>
+  <div class="footer"><span>Why SDD</span><span>3</span></div>
+  <aside>Ground this in the audience's experience. Ask who has lost a long chat to context limits, or had an agent “finish” something that did not match what they meant.</aside>
+</section>
+
+<!-- 3 WHAT IS SDD -->
+<section class="slide alt" id="s3">
+  <div class="eyebrow">What is SDD</div>
+  <h2>Spec-driven development: write what it should do, then let the agent build it</h2>
+  <div class="flow" style="margin-bottom:48px">
+    <div class="step"><h3>1 · Specify</h3><p class="sm">Intent, requirements and scenarios, in plain text, in the repo.</p></div><div class="arrow">→</div>
+    <div class="step"><h3>2 · Plan</h3><p class="sm">Design decisions and a task list the human agrees to.</p></div><div class="arrow">→</div>
+    <div class="step"><h3>3 · Build</h3><p class="sm">The agent implements task by task against the spec.</p></div><div class="arrow">→</div>
+    <div class="step"><h3>4 · Verify</h3><p class="sm">Check the result against the scenarios, not the agent's own summary.</p></div>
+  </div>
+  <ul class="dot">
+    <li>The spec is <b>an artifact on disk</b>, versioned with the code, not a prompt that disappears.</li>
+    <li>The human’s effort moves <b>earlier</b>: agree the plan, then review against it.</li>
+    <li>Not new in spirit (requirements, design docs). New is that <b>an agent reads and writes them</b>.</li>
+  </ul>
+  <div class="footer"><span>Why SDD</span><span>4</span></div>
+</section>
+
+<!-- 4 WHY IT HELPS -->
+<section class="slide" id="s4">
+  <div class="eyebrow">Why SDD helps</div>
+  <h2>Six reasons it works for AI agents</h2>
+  <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:28px">
+    <div class="card"><h3>Intent outlives the chat</h3><p class="sm">Proposal, design and tasks are on disk. A new session, or another agent, starts from the same agreement.</p></div>
+    <div class="card"><h3>Mistakes are cheap in a plan</h3><p class="sm">Changing a paragraph costs seconds. Changing built code costs turns and tokens.</p></div>
+    <div class="card"><h3>“Done” is defined first</h3><p class="sm">WHEN/THEN scenarios become tests and a checklist you can verify.</p></div>
+    <div class="card"><h3>Scope is explicit</h3><p class="sm">“Out of scope” and a task list limit doing more, or less, than asked.</p></div>
+    <div class="card"><h3>Context is selective</h3><p class="sm">The agent reads the specs that matter instead of the whole code base.</p></div>
+    <div class="card"><h3>History explains why</h3><p class="sm">Archived changes record what was chosen and what was rejected. <code>git log</code> rarely does.</p></div>
+  </div>
+  <div class="footer"><span>Why SDD · my view from building, not a measurement</span><span>5</span></div>
+</section>
+
+<!-- 5 LANDSCAPE -->
+<section class="slide alt" id="s5">
+  <div class="eyebrow">The landscape</div>
+  <h2>Four ways to bring structure to AI coding</h2>
+  <div class="row" style="flex:1;align-items:stretch">
+    <div class="card col"><span class="tag a">GitHub</span><h3>Spec Kit</h3><p class="sm">Open-source toolkit and <code>specify</code> CLI. A staged flow of constitution, specify, plan, tasks, implement, with templates for each.</p></div>
+    <div class="card col"><span class="tag a">Methodology</span><h3>Superpowers</h3><p class="sm">A plugin of agent “skills”: brainstorm, write a plan, test-driven development, subagents and review. A process, not a spec store.</p></div>
+    <div class="card col"><span class="tag a">AWS</span><h3>Kiro</h3><p class="sm">An agentic IDE (a VS Code fork). Specs flow requirements, design, tasks, with steering files and hooks. Usage-based plans.</p></div>
+    <div class="card col hi"><span class="tag t">Fission-AI</span><h3>OpenSpec</h3><p class="sm">Open-source CLI and agent skills. Specs describe how the system behaves now. Each change is a folder of proposed deltas.</p></div>
+  </div>
+  <p class="sm mute" style="margin-top:24px">Summaries from public docs read in Dec 2026. These tools change quickly: check each before a decision.</p>
+  <div class="footer"><span>Comparison</span><span>6</span></div>
+  <aside>Be fair to the others. Spec Kit, Superpowers and Kiro are good tools. The comparison is about fit for a team that maintains existing code over time.</aside>
+</section>
+
+<!-- 6 TABLE -->
+<section class="slide" id="s6">
+  <div class="eyebrow">Side by side</div>
+  <h2 style="margin-bottom:28px">Where they differ</h2>
+  <table>
+    <tr><th></th><th>Spec Kit</th><th>Superpowers</th><th>Kiro</th><th class="us">OpenSpec</th></tr>
+    <tr><td>What it is</td><td>Template + CLI toolkit</td><td>Skill library / workflow</td><td>Full IDE</td><td class="us">CLI + skills, files only</td></tr>
+    <tr><td>Core unit</td><td>A feature spec per branch</td><td>A plan per task</td><td>Spec per feature: requirements, design, tasks</td><td class="us">A change folder of deltas</td></tr>
+    <tr><td>Living system spec</td><td>Per-feature, plus a constitution</td><td>None; the plan is the artifact</td><td>Specs plus steering files</td><td class="us">Yes: <code>specs/</code> updated on archive</td></tr>
+    <tr><td>Existing code</td><td>Strongest on new features</td><td>Works anywhere</td><td>Works, inside the IDE</td><td class="us">Designed for it: spec only what you touch</td></tr>
+    <tr><td>Lock-in</td><td>Agent-agnostic</td><td>Claude Code and similar hosts</td><td>Kiro IDE and plans</td><td class="us">Agent-agnostic, plain Markdown</td></tr>
+    <tr><td>Ceremony</td><td>Heavier, many stages</td><td>Moderate, enforced</td><td>Fixed three phases</td><td class="us">Light; stages optional</td></tr>
+  </table>
+  <p class="sm mute" style="margin-top:18px">Cells are my reading of public docs and of what I have used, not a benchmark. We used OpenSpec daily; the others only through reading.</p>
+  <div class="footer"><span>Comparison</span><span>7</span></div>
+</section>
+
+<!-- 7 WHY OPENSPEC -->
+<section class="slide dark" id="s7">
+  <div class="eyebrow">Why OpenSpec</div>
+  <h2>It fits code that already exists and keeps changing</h2>
+  <div class="row" style="flex:1">
+    <div class="col">
+      <ul class="dot">
+        <li><b>Delta specs.</b> A change says ADDED, MODIFIED or REMOVED requirements. You never rewrite a whole spec.</li>
+        <li><b>Brownfield first.</b> No need to document the system up front. The spec set grows with each change.</li>
+        <li><b>One folder per change.</b> Proposal, design, tasks, deltas: reviewable, parallel, easy to drop.</li>
+        <li><b>Archive merges and keeps the record.</b> Specs stay current, and the reasoning stays in history.</li>
+      </ul>
+    </div>
+    <div class="col">
+      <ul class="dot">
+        <li><b>Plain Markdown in git.</b> No IDE, no service, any agent that reads files.</li>
+        <li><b>Low ceremony.</b> Explore, propose, apply, archive. A small fix does not need all of it.</li>
+        <li><b>Validates structure.</b> <code>openspec validate</code> catches malformed specs early.</li>
+        <li><b>Scriptable.</b> Because it is all files, we built a UI on top of it in days.</li>
+      </ul>
+    </div>
+  </div>
+  <div class="footer"><span>Why OpenSpec</span><span>8</span></div>
+</section>
+
+<!-- 8 LIFECYCLE -->
+<section class="slide" id="s8">
+  <div class="eyebrow">How it works</div>
+  <h2>The OpenSpec loop, and where the human decides</h2>
+  <div class="flow" style="margin-bottom:44px">
+    <div class="step"><h3>Explore</h3><p class="sm">Think it through with the agent. Nothing is committed.</p></div><div class="arrow">→</div>
+    <div class="step"><h3>Propose</h3><p class="sm"><code>proposal</code> · <code>design</code> · <code>specs</code> · <code>tasks</code> in one step.</p></div><div class="arrow">→</div>
+    <div class="step"><h3>Apply</h3><p class="sm">The agent works the task list and ticks each box.</p></div><div class="arrow">→</div>
+    <div class="step"><h3>Archive</h3><p class="sm">Deltas merge into <code>specs/</code>. The change moves to <code>archive/</code>.</p></div>
+  </div>
+  <div class="row">
+    <div class="card col" style="flex:1.2"><h3>Human decision points</h3><p class="sm">Approve the proposal and design. Answer questions that come up while applying. Check the result against the scenarios. Choose when to archive.</p></div>
+    <div class="card col"><h3>On disk</h3><p class="sm" style="font-family:var(--mono);line-height:1.6">openspec/<br>&nbsp;&nbsp;specs/&lt;capability&gt;/spec.md<br>&nbsp;&nbsp;changes/&lt;change&gt;/<br>&nbsp;&nbsp;changes/archive/2026-12-23-…</p></div>
+  </div>
+  <div class="footer"><span>Why OpenSpec</span><span>9</span></div>
+</section>
+
+<!-- 9 CASE INTRO -->
+<section class="slide alt" id="s9">
+  <div class="eyebrow">Case study</div>
+  <h2>We used OpenSpec to build a console for OpenSpec</h2>
+  <div class="row" style="flex:1">
+    <div class="col" style="flex:1.2">
+      <p style="margin-bottom:24px"><b>OpenSpec Console</b> is a web page and an engine that drive an agent through the OpenSpec workflow for any registered repo.</p>
+      <ul class="dot">
+        <li>Roadmap: milestones, specs and changes with live task progress.</li>
+        <li>Chat panel: Explore, Design, Apply and Archive buttons run the agent.</li>
+        <li>Batch Apply: tick several changes and run them in order, with dependencies.</li>
+        <li>Chat log, settings, turn limits, snapshots of the roadmap.</li>
+      </ul>
+    </div>
+    <div class="col">
+      <div class="card" style="margin-bottom:24px"><h3>Shape</h3><p class="sm">Engine and HTTP API hold the rules. A Streamlit page only renders. A React page could replace it unchanged.</p></div>
+      <div class="card"><h3>Where specs live</h3><p class="sm">One store per repo, kept outside the code repo. OpenSpec parsing is shared through <code>zinet</code>, not copied.</p></div>
+    </div>
+  </div>
+  <div class="footer"><span>How I used it</span><span>10</span></div>
+</section>
+
+<!-- 10 TIMELINE -->
+<section class="slide" id="s10">
+  <div class="eyebrow">How I used it</div>
+  <h2>Ten archived changes in nine days, each one a small written agreement</h2>
+  <div class="tl">
+    <div class="d">Dec 15</div><div><b>add-checkpoint-engine</b>: the first engine and review console</div>
+    <div class="d">Dec 22</div><div><b>add-review-console</b> · <b>add-roadmap-page</b> · <b>add-agent-console</b> · <b>add-chat-log-page</b></div>
+    <div class="d">Dec 23</div><div><b>add-settings-page</b> · <b>limit-parallel-turns</b> · <b>retire-gated-workflow</b></div>
+    <div class="d">Dec 23</div><div><b>batch-apply-changes</b> then <b>order-batch-apply-by-dependency</b>, a day-one follow-up</div>
+    <div class="d">In progress</div><div><b>add-console-actions</b></div>
+  </div>
+  <p class="sm mute" style="margin-top:24px">Counts from the archive folder of the <code>ui</code> store. Several of these were applied through the Console itself.</p>
+  <div class="footer"><span>How I used it</span><span>11</span></div>
+</section>
+
+<!-- 11 WORKED EXAMPLE -->
+<section class="slide dark" id="s11">
+  <div class="eyebrow">Worked example</div>
+  <h2>Batch Apply: decisions made in the design, before any code</h2>
+  <div class="row" style="flex:1">
+    <div class="col" style="flex:1.4">
+      <ul class="dot">
+        <li><b>The engine owns the queue.</b> A page-driven loop was rejected: it dies with the tab and can double-send.</li>
+        <li><b>Fresh conversation per change.</b> One change’s context does not leak into the next.</li>
+        <li><b>Stop on failure.</b> Later changes are reported as “not run”.</li>
+        <li><b>Accept All is advised, never forced.</b> A queue without it stalls on the first prompt, so the Console warns.</li>
+      </ul>
+    </div>
+    <div class="col">
+      <div class="card" style="margin-bottom:24px"><h3>Day two</h3><p class="sm">Ordering by prerequisites came as its own change. The first design’s “Non-Goals” had named it, so scope held.</p></div>
+      <div class="card"><h3>Stated limit</h3><p class="sm">Prerequisites are a prose line in <code>tasks.md</code>. A differently worded dependency is not seen.</p></div>
+    </div>
+  </div>
+  <div class="footer"><span>How I used it</span><span>12</span></div>
+</section>
+
+<!-- 12 HUMAN -->
+<section class="slide" id="s12">
+  <div class="eyebrow">Experience</div>
+  <h2>From the human side</h2>
+  <div class="row" style="flex:1">
+    <div class="card col"><span class="tag t">Worked</span>
+      <ul class="dot">
+        <li><b>Re-planning is cheap.</b> A clone folder, a split change and a dropped approval were text edits.</li>
+        <li><b>Review is faster.</b> I read a page of requirements, then checked scenarios.</li>
+        <li><b>It matches how I already work.</b> Structure first suits my SPL approach to agentic workflows.</li>
+        <li><b>On a large code base</b>, without artifacts I have seen Claude struggle and fail at maintenance.</li>
+        <li><b>It teaches.</b> A great way to learn how AI coding agents work.</li>
+      </ul></div>
+    <div class="card col"><span class="tag r">Hurt</span>
+      <ul class="dot">
+        <li><b>More up-front reading and writing.</b> Fine for features, overhead for a typo.</li>
+        <li><b>Approvals take attention.</b> An unattended queue stalls on permission prompts.</li>
+        <li><b>Discipline is needed.</b> Un-archived changes leave stale specs.</li>
+        <li><b>No numbers yet</b> on time or tokens saved. I believe it; I have not shown it.</li>
+      </ul></div>
+  </div>
+  <div class="footer"><span>Experience</span><span>13</span></div>
+  <aside>Personalise this slide with one or two stories of your own. Keep the “no numbers yet” point: it is honest, and it leads into the pilot proposal.</aside>
+</section>
+
+<!-- 13 AI -->
+<section class="slide alt" id="s13">
+  <div class="eyebrow">Experience</div>
+  <h2>From the AI’s side (Claude’s own account)</h2>
+  <div class="row" style="flex:1">
+    <div class="card col"><span class="tag t">What helped me</span>
+      <ul class="dot">
+        <li><b>A task list and a design.</b> I knew what to do next and what not to touch.</li>
+        <li><b>Scenarios I could test against.</b> “Done” was something I could check.</li>
+        <li><b>Recorded decisions.</b> I did not re-open choices already made and rejected.</li>
+        <li><b>Specs instead of source.</b> I spent less effort guessing intended behaviour.</li>
+      </ul></div>
+    <div class="card col"><span class="tag r">What got in the way</span>
+      <ul class="dot">
+        <li><b>Stale or vague text.</b> A wrong spec misleads me more than none.</li>
+        <li><b>Prose conventions.</b> A dependency in a sentence is easy for me to misread.</li>
+        <li><b>Permission prompts.</b> They interrupt long runs when nobody is watching.</li>
+        <li><b>A fresh conversation forgets.</b> I rely on the files being complete.</li>
+      </ul></div>
+  </div>
+  <p class="sm mute" style="margin-top:20px">This is how the work reads from my side, not a measurement, and I do not remember earlier sessions beyond what the files hold.</p>
+  <div class="footer"><span>Experience</span><span>14</span></div>
+</section>
+
+<!-- 14 PROS CONS -->
+<section class="slide" id="s14">
+  <div class="eyebrow">Balance</div>
+  <h2>Pros and cons of OpenSpec</h2>
+  <div class="row" style="flex:1">
+    <div class="card col hi"><span class="tag t">Pros</span>
+      <ul class="dot pro">
+        <li>Intent survives sessions and agents.</li>
+        <li>Delta specs suit existing code.</li>
+        <li>Plain Markdown, no lock-in.</li>
+        <li>Faster review against scenarios.</li>
+        <li>Archive keeps the why.</li>
+        <li>Easy to build tooling on.</li>
+      </ul></div>
+    <div class="card col" style="border-color:var(--red)"><span class="tag r">Cons</span>
+      <ul class="dot con">
+        <li>Up-front time and tokens.</li>
+        <li>Overhead for tiny fixes.</li>
+        <li><code>validate</code> checks form, not truth.</li>
+        <li>Specs rot if changes are not archived.</li>
+        <li>Scenarios are prose until made into tests.</li>
+        <li>Benefits not yet measured by us.</li>
+      </ul></div>
+  </div>
+  <div class="footer"><span>Balance</span><span>15</span></div>
+</section>
+
+<!-- 15 WHEN -->
+<section class="slide alt" id="s15">
+  <div class="eyebrow">Judgment</div>
+  <h2>When to use it, and when not to</h2>
+  <div class="row" style="flex:1">
+    <div class="card col"><span class="tag t">Use it for</span>
+      <ul class="dot"><li>Features that touch several files or modules.</li><li>Work that spans sessions or people.</li><li>Behaviour others depend on.</li><li>Anything you would write a design doc for.</li></ul></div>
+    <div class="card col"><span class="tag a">Skip it for</span>
+      <ul class="dot"><li>Typos and one-line fixes.</li><li>Throwaway scripts and spikes.</li><li>Pure refactors with solid tests.</li></ul>
+      <p class="sm mute" style="margin-top:12px">Pair it with tests and review. The spec guides the agent; it does not prove the code.</p></div>
+    <div class="card col"><span class="tag a">Combine with</span>
+      <ul class="dot"><li>Superpowers-style discipline: tests first, review after.</li><li>Your usual CI and code review.</li></ul>
+      <p class="sm mute" style="margin-top:12px">These are not exclusive. OpenSpec holds the what; other tools shape the how.</p></div>
+  </div>
+  <div class="footer"><span>Judgment</span><span>16</span></div>
+</section>
+
+<!-- 16 MEASURE -->
+<section class="slide dark" id="s16">
+  <div class="eyebrow">Evidence</div>
+  <h2>What we can show today, and what a pilot would add</h2>
+  <div class="row" style="flex:1">
+    <div class="card col"><h3>Today</h3>
+      <ul class="dot"><li>A real project: 10 archived changes in 9 days.</li><li>Every decision and rejected option on record.</li><li>Per-turn duration and tokens in the Console’s chat log.</li></ul></div>
+    <div class="card col"><h3>Missing</h3>
+      <ul class="dot"><li>A comparison: similar changes with and without specs.</li><li>Rework turns and defects found later.</li><li>A report view of time and tokens per change.</li></ul></div>
+    <div class="card col"><h3>Pilot measures</h3>
+      <ul class="dot"><li>Total tokens per change, including planning and discovery.</li><li>Your time to review.</li><li>Did it succeed first time?</li></ul></div>
+  </div>
+  <div class="footer"><span>Evidence</span><span>17</span></div>
+</section>
+
+<!-- 17 ASK -->
+<section class="slide" id="s17">
+  <div class="eyebrow">The ask</div>
+  <h2>A four-week pilot on one real repo</h2>
+  <div class="flow" style="margin-bottom:40px">
+    <div class="step"><h3>Week 1</h3><p class="sm">Install OpenSpec, pick one repo, spec the area we are about to change.</p></div><div class="arrow">→</div>
+    <div class="step"><h3>Weeks 2–3</h3><p class="sm">Build real work as changes. Log time, tokens and rework.</p></div><div class="arrow">→</div>
+    <div class="step"><h3>Week 4</h3><p class="sm">Compare to similar past work. Decide: adopt, adjust or drop.</p></div>
+  </div>
+  <ul class="dot">
+    <li><b>Low risk:</b> plain files in git, easy to remove.</li>
+    <li><b>I will support it</b> and bring the Console as the review and progress view.</li>
+    <li><b>Decision for today:</b> which repo, who joins, and the success measures.</li>
+  </ul>
+  <div class="footer"><span>The ask</span><span>18</span></div>
+</section>
+
+<!-- 18 CLOSE -->
+<section class="slide dark" id="s18" style="justify-content:center">
+  <div class="eyebrow">Summary</div>
+  <div class="quote" style="max-width:1400px">Write down what you want. Let the agent build it. Check it against what you wrote.</div>
+  <p style="margin-top:56px;font-size:36px;color:#C9D3E8">Questions?</p>
+  <p class="sm" style="margin-top:28px;color:#8FA0C4">Sources: <code>github.com/Fission-AI/OpenSpec</code> · <code>github.github.com/spec-kit</code> · <code>github.com/obra/superpowers</code> · <code>kiro.dev</code></p>
+  <div class="footer"><span>Wen Gong</span><span>19</span></div>
+</section>
+
+</div></div>
+<div id="notes"></div>
+<button id="toc-btn" type="button" title="Jump to the agenda (T)">☰ Agenda</button>
+<div id="hint">← → navigate · F fullscreen · N notes · T agenda · P print to PDF</div>
+<script>
+(function(){
+  var deck=document.getElementById('deck'), slides=[].slice.call(document.querySelectorAll('.slide')),
+      bar=document.getElementById('bar'), notes=document.getElementById('notes'), cur=0, showNotes=false;
+  function fit(){var s=Math.min(innerWidth/1920,innerHeight/1080);deck.style.transform='scale('+s+')'}
+  function go(n){
+    cur=Math.max(0,Math.min(slides.length-1,n));
+    slides.forEach(function(s,i){s.classList.toggle('on',i===cur)});
+    bar.style.width=((cur+1)/slides.length*100)+'%';
+    history.replaceState(null,'','#'+(cur+1));
+    var a=slides[cur].querySelector('aside'); notes.textContent=a?a.textContent:'(no notes)';
+  }
+  addEventListener('resize',fit);
+  addEventListener('keydown',function(e){
+    var k=e.key;
+    if(k==='ArrowRight'||k==='PageDown'||k===' '){e.preventDefault();go(cur+1)}
+    else if(k==='ArrowLeft'||k==='PageUp'){e.preventDefault();go(cur-1)}
+    else if(k==='Home')go(0); else if(k==='End')go(slides.length-1);
+    else if(k==='f'||k==='F'){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()}
+    else if(k==='n'||k==='N'){showNotes=!showNotes;notes.style.display=showNotes?'block':'none'}
+    else if(k==='t'||k==='T'){go(1)}
+    else if(k==='p'||k==='P'){window.print()}
+  });
+  addEventListener('click',function(e){
+    if(e.target.id==='toc-btn'){go(1);return}
+    var a=e.target.closest&&e.target.closest('[data-go]'); if(a){go(+a.getAttribute('data-go')-1);return}
+    go(e.clientX>innerWidth/2?cur+1:cur-1)});
+  fit(); go((parseInt(location.hash.slice(1),10)||1)-1);
+})();
+</script>
+</body>
+</html>
