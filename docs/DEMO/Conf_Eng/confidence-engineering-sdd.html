@@ -63,7 +63,6 @@
   .cover .rule { width: 140px; height: 8px; background: var(--teal-2); border-radius: 4px; margin: 44px 0 40px; }
   .cover .sub { font-size: 36px; line-height: 1.4; color: #CBD5E1; max-width: 1200px; }
   .cover .meta { margin-top: 70px; font-size: 22px; color: rgba(255,255,255,.6); }
-  .cover .hint { position: absolute; right: 120px; bottom: 56px; font-size: 18px; color: rgba(255,255,255,.5); }
   .kbd { display: inline-block; border: 1px solid rgba(255,255,255,.35); border-radius: 6px; padding: 1px 9px; margin: 0 2px; font-size: 16px; }
 
   /* toc */
@@ -118,12 +117,21 @@
   #help table { border: 0; font-size: 16px; } #help td { border: 0; padding: 6px 12px 6px 0; background: none !important; white-space: normal; }
   #help kbd { font-family: var(--font); font-size: 14px; border: 1px solid #CBD5E1; border-bottom-width: 2px; border-radius: 6px; padding: 2px 8px; color: var(--navy); }
 
+  #navhint { position: fixed; right: 14px; bottom: 10px; z-index: 15; display: flex; align-items: center; gap: 4px; padding: 4px 6px;
+             background: rgba(11,31,58,.9); border-radius: 999px; font-family: var(--font); box-shadow: 0 2px 10px rgba(0,0,0,.25); }
+  #navhint button { appearance: none; border: 0; background: transparent; color: #E2E8F0; font: 600 13px var(--font); padding: 6px 12px;
+                    border-radius: 999px; cursor: pointer; white-space: nowrap; }
+  #navhint button:hover, #navhint button:focus-visible { background: rgba(20,184,166,.35); color: #fff; outline: none; }
+  #navhint button.arrow { padding: 6px 10px; font-size: 16px; line-height: 1; }
+  #navhint kbd { font: 700 11px var(--font); background: rgba(255,255,255,.16); border-radius: 4px; padding: 1px 6px; margin-left: 6px; color: #fff; }
+  #navhint .sep { width: 1px; height: 18px; background: rgba(255,255,255,.2); margin: 0 2px; }
+
   @media print {
     @page { size: 1920px 1080px; margin: 0; }
     html, body { overflow: visible; background: #fff; height: auto; }
     #deck { position: static; transform: none !important; width: 1920px; height: auto; }
     .slide { position: relative; opacity: 1; visibility: visible; width: 1920px; height: 1080px; page-break-after: always; break-after: page; }
-    #progress, #help { display: none !important; }
+    #progress, #help, #navhint { display: none !important; }
   }
 </style>
 </head>
@@ -137,7 +145,6 @@
   <div class="rule"></div>
   <p class="sub">Applying proven engineering discipline to AI coding with spec-driven development, OpenSpec and the openspec-ui agent</p>
   <p class="meta">Proof-of-concept briefing</p>
-  <div class="hint"><span class="kbd">→</span> or <span class="kbd">Space</span> to advance · <span class="kbd">?</span> shortcuts</div>
 </section>
 
 <!-- 2 TOC -->
@@ -646,6 +653,13 @@
 
 </main>
 <div id="progress"></div>
+<div id="navhint" role="navigation" aria-label="Slide navigation">
+  <button type="button" class="arrow" data-nav="prev" title="Previous slide (←)" aria-label="Previous slide">‹</button>
+  <button type="button" class="arrow" data-nav="next" title="Next slide (→)" aria-label="Next slide">›</button>
+  <span class="sep"></span>
+  <button type="button" data-nav="toc" title="Jump to the table of contents (T)">☰ Contents<kbd>T</kbd></button>
+  <button type="button" data-nav="help" title="Keyboard shortcuts (?)">Shortcuts<kbd>?</kbd></button>
+</div>
 <div id="help" role="dialog" aria-label="Keyboard shortcuts">
   <div class="box">
     <h4>Keyboard shortcuts</h4>
@@ -727,6 +741,14 @@
     if (e.target.closest('a')) return;
     var rect = deck.getBoundingClientRect();
     if (e.clientX - rect.left < rect.width * 0.3) go(cur - 1); else go(cur + 1);
+  });
+  document.getElementById('navhint').addEventListener('click', function (e) {
+    var b = e.target.closest('[data-nav]');
+    if (!b) return;
+    var a = b.getAttribute('data-nav');
+    if (a === 'prev') go(cur - 1); else if (a === 'next') go(cur + 1);
+    else if (a === 'toc') go(1); else if (a === 'help') help.classList.add('open');
+    b.blur();
   });
   help.addEventListener('click', function () { help.classList.remove('open'); });
 
