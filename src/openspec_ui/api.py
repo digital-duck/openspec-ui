@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from .agent.base import RunnerUnavailable
 from .audit import reindex_change
 from .chat import ChatBusy, ChatError, ChatService
+from .chatlog import ChatLog, LogError
 from .db.models import Decision, Run
 from .engine import Engine, GateError
 from .openspec_cli import OpenSpecError
@@ -34,6 +35,18 @@ class SendIn(BaseModel):
     repo: str
     message: str
     change: Optional[str] = None
+
+
+class ActionIn(BaseModel):
+    repo: str
+    action: str
+    change: Optional[str] = None
+    name: Optional[str] = None  # the change an exploration is saved into
+
+
+class AcceptAllIn(BaseModel):
+    repo: str
+    on: bool
 
 
 class ReplyIn(BaseModel):
@@ -96,6 +109,7 @@ def _host(value: str) -> Optional[str]:
 def create_app(engine: Engine, chat: Optional[ChatService] = None) -> FastAPI:
     roadmaps = chat.roadmaps if chat else RoadmapTool(engine.settings.graph_store_binary)
     chat = chat or ChatService(engine.repo, engine.settings, roadmaps)
+    chatlog = ChatLog(engine.repo, engine.settings.workspace_id)
 
     @asynccontextmanager
     async def lifespan(_):
@@ -121,6 +135,10 @@ def create_app(engine: Engine, chat: Optional[ChatService] = None) -> FastAPI:
             return engine.get_run(uuid.UUID(run_id))
         except (GateError, ValueError):
             raise HTTPException(404, f"unknown run {run_id}")
+
+    @app.exception_handler(LogError)
+    async def _log_error(_, exc: LogError):
+        return JSONResponse({"detail": str(exc)}, status_code=exc.status)
 
     @app.exception_handler(GateError)
     async def _gate_error(_, exc: GateError):
@@ -252,6 +270,14 @@ def create_app(engine: Engine, chat: Optional[ChatService] = None) -> FastAPI:
     async def chat_view(repo: str, change: Optional[str] = None, after: int = Query(-1)):
         return await chat.view(repo, change, after)
 
+    @app.post("/chat/accept-all")
+    async def chat_accept_all(body: AcceptAllIn):
+        return await chat.accept_all(body.repo, body.on)
+
+    @app.post("/chat/action", status_code=202)
+    async def chat_action(body: ActionIn):
+        return await chat.act(body.repo, body.action, body.change, body.name)
+
     @app.post("/chat/send", status_code=202)
     async def chat_send(body: SendIn):
         return await chat.send(body.repo, body.message, body.change)
@@ -267,5 +293,15 @@ def create_app(engine: Engine, chat: Optional[ChatService] = None) -> FastAPI:
     @app.post("/chat/new")
     async def chat_new(body: RepoIn):
         return chat.new_conversation(body.repo)
+
+    # the Chat Log: reading only
+    @app.get("/log/sessions")
+    def log_sessions(repo: Optional[str] = None, change: Optional[str] = None, since: Optional[str] = None,
+                     q: Optional[str] = None):
+        return chatlog.sessions(repo, change, since, q)
+
+    @app.get("/log/sessions/{session_id}")
+    def log_session(session_id: str):
+        return chatlog.session(session_id)
 
     return app

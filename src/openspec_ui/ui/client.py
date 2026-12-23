@@ -100,6 +100,12 @@ class ApiClient:
     def chat_send(self, repo: str, message: str, change: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/send", json={"repo": repo, "message": message, "change": change})
 
+    def chat_accept_all(self, repo: str, on: bool) -> dict:
+        return self._call("POST", "/chat/accept-all", json={"repo": repo, "on": on})
+
+    def chat_action(self, repo: str, action: str, change: Optional[str] = None, name: Optional[str] = None) -> dict:
+        return self._call("POST", "/chat/action", json={"repo": repo, "action": action, "change": change, "name": name})
+
     def chat_answer(self, repo: str, ask_id: str, decision: Optional[str] = None,
                     answers: Optional[dict] = None) -> dict:
         return self._call("POST", "/chat/answer", json={"repo": repo, "id": ask_id, "decision": decision, "answers": answers})
@@ -109,3 +115,12 @@ class ApiClient:
 
     def chat_new(self, repo: str) -> dict:
         return self._call("POST", "/chat/new", json={"repo": repo})
+
+    # the Chat Log
+    def log_sessions(self, repo: Optional[str] = None, change: Optional[str] = None,
+                     since: Optional[str] = None, q: Optional[str] = None) -> dict:
+        wanted = {"repo": repo, "change": change, "since": since, "q": q}
+        return self._call("GET", "/log/sessions", params={k: v for k, v in wanted.items() if v})
+
+    def log_session(self, session_id: str) -> dict:
+        return self._call("GET", f"/log/sessions/{session_id}")

@@ -10,7 +10,7 @@ import streamlit as st
 
 from openspec_ui.ui.client import ApiClient, ApiError
 
-DECISIONS = {"once": "Allowed once", "session": "Allowed for this session", "deny": "Denied"}
+DECISIONS = {"once": "Allowed once", "session": "Allowed for this session", "deny": "Denied", "auto": "Accepted automatically"}
 OTHER = "Other (type below)"
 
 
@@ -64,14 +64,26 @@ def reply(client: ApiClient, repo: str, ask_id: str, **answer: Any) -> None:
     st.rerun(scope="app")
 
 
+# fixed text only: nothing from the agent or the user may go into this
+WORKING = """<style>
+@keyframes hourglass { 0%, 35% { transform: rotate(0deg) } 65%, 100% { transform: rotate(180deg) } }
+.hourglass { display: inline-block; font-size: 1.4rem; animation: hourglass 1.6s ease-in-out infinite; }
+</style><span class="hourglass">&#x23F3;</span> Working..."""
+
+
 def show_permission(client: ApiClient, repo: str, item: dict[str, Any]) -> None:
     with st.container(border=True):
         st.markdown(f"Allow **{item['tool']}**?")
         inp = item["input"]
         text = inp["command"] if "command" in inp else json.dumps(inp, indent=2)  # in full
         st.code(text, language="bash" if "command" in inp else "json", wrap_lines=True)
-        for decision, label in (("once", "Allow once"), ("session", "Allow for this session"), ("deny", "Deny")):
-            if st.button(label, key=f"chat_{decision}_{item['id']}", width="stretch"):
+        if found := item.get("destructive"):
+            st.warning(f"Looks destructive (`{found.replace('`', chr(39))}`), so it waits for you.")
+        choices = (("session", "Allow session"), ("once", "Allow once"), ("deny", "Deny"))
+        for column, (decision, label) in zip(st.container(key="answers").columns([5, 4, 3], gap="xxsmall"), choices):
+            if column.button(label, key=f"chat_{decision}_{item['id']}", width="stretch",
+                             help="Do not ask again for this command or file in this conversation" if decision == "session" else None,
+                             type="primary" if decision == "session" else "secondary"):
                 reply(client, repo, item["id"], decision=decision)
 
 
@@ -112,7 +124,49 @@ def transcript(client: ApiClient, repo: str, change: Optional[str], was_running:
     for item in view["pending"]:
         (show_question if item["kind"] == "question" else show_permission)(client, repo, item)
     if view["running"] and not view["pending"]:
-        st.caption("Working...")
+        st.caption(WORKING, unsafe_allow_html=True)
+
+
+ACCEPT_ALL_HELP = ("Run commands and file edits of this conversation without asking, except ones that look destructive (rm, SQL "
+                   "delete, forced push...). That check can miss things, and nothing is undone for you. Questions still wait. "
+                   "Off again after New conversation or an engine restart.")
+
+
+def set_accept_all(client: ApiClient, repo: str) -> None:
+    try:
+        client.chat_accept_all(repo, st.session_state[f"chat_accept_all_{repo}"])
+    except ApiError as e:
+        st.session_state["chat_error"] = e.message
+
+
+def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict[str, Any], ready: bool) -> None:
+    """The workflow buttons, the one that fits the phase highlighted. `ready`: a turn can start."""
+    *steps, save = view["actions"]
+    clicked, name = None, None
+    for column, action in zip(st.container(key="actions").columns(len(steps), gap="xxsmall"), steps):
+        if column.button(action["label"], key=f"act_{action['id']}", help=action["hint"], width="stretch",
+                         disabled=not (ready and action["enabled"]), type="primary" if action["suggested"] else "secondary"):
+            clicked = action["id"]
+    left, right = st.container(key="extras").columns([10, 11], gap="xxsmall", vertical_alignment="center")
+    with left.popover(save["label"], help=save["hint"], disabled=not (ready and save["enabled"]), width="stretch"):
+        typed = st.text_input("Change to save into", value=change or "", key=f"act_name_{repo}_{change}", placeholder="add-something")
+        if st.button("Save", key="act_save", width="stretch"):
+            clicked, name = save["id"], typed
+    # usable while a turn runs; the engine holds the setting, so the page shows what is really in force
+    current = "accept_all" in view  # an engine started before this setting existed does not send it
+    st.session_state[f"chat_accept_all_{repo}"] = view.get("accept_all", False)
+    right.toggle("Accept All", key=f"chat_accept_all_{repo}", help=ACCEPT_ALL_HELP, on_change=set_accept_all,
+                 args=(client, repo), disabled=not (current and view["path"] and not view["missing"]))
+    if not current:
+        st.caption("Restart `openspec-ui serve` to use Accept All.")
+    elif view["accept_all"]:
+        st.warning("Accept All is on: commands run without asking, unless they look destructive.")
+    if clicked:
+        try:
+            client.chat_action(repo, clicked, change, name)
+        except ApiError as e:
+            st.session_state["chat_error"] = e.message
+        st.rerun()
 
 
 def show_chat(client: ApiClient, repo: str, change: Optional[str]) -> None:
@@ -125,8 +179,9 @@ def show_chat(client: ApiClient, repo: str, change: Optional[str]) -> None:
     running = view["running"]
     if message := st.session_state.pop("chat_error", None):
         st.error(message)
-    st.fragment(run_every=1.0 if running else None)(transcript)(client, repo, change, running)
     available = bool(view["path"]) and not view["missing"]
+    show_actions(client, repo, change, view, available and not running)
+    st.fragment(run_every=1.0 if running else None)(transcript)(client, repo, change, running)
     if not available:
         st.info(f"`{repo}` is registered, but where its code is has not been recorded, so the chat is off. "
                 f"Run `graph-store register <path to the {repo} code>`.")

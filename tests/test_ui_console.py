@@ -75,7 +75,8 @@ def target(base) -> Path:
 def test_the_picker_lists_only_registered_repos(client):
     at = page(client, repo=None)
     picker = at.selectbox(key="roadmap_repo")
-    assert list(picker.options) == ["demo", "nocode"] and picker.value == "demo" and not at.text_input[1:]
+    assert list(picker.options) == ["demo", "nocode"] and picker.value == "demo"
+    assert [t.label for t in at.text_input] == ["Snapshot name", "Change to save into"]  # no box for a path
 
 
 def test_an_unregistered_link_shows_nothing_from_it(client, base):
@@ -171,7 +172,7 @@ def follow(at, link) -> AppTest:
 
 
 def view(at, name) -> AppTest:
-    return follow(at, next(p for p in links(at.sidebar) if parse_qs(p.query_string)["view"] == [name]))
+    return at.selectbox(key="roadmap_view").set_value(name).run()
 
 
 def entry(at, name) -> AppTest:
@@ -180,9 +181,11 @@ def entry(at, name) -> AppTest:
 
 def test_the_controls_are_in_the_sidebar(client):
     at = page(client)
-    assert [s.value for s in at.sidebar.subheader] == ["Console"] and not at.title
-    assert [p.label for p in links(at.sidebar)] == [":primary[**Milestones**]", "Specs", "Changes"]
-    assert parse_qs(links(at.sidebar)[1].query_string) == {"repo": ["demo"], "view": ["specs"]}
+    assert [s.value for s in at.sidebar.subheader] == ["OpenSpec Console"] and not at.title
+    picker = at.sidebar.selectbox(key="roadmap_view")
+    assert picker.options == ["Milestones", "Specs", "Changes"] and picker.value == "milestones" and not links(at.sidebar)
+    at = view(refresh(at), "specs")
+    assert at.query_params["view"] == "specs" and at.query_params["item"] == "greeting"  # its first entry
 
 
 def test_a_change_shows_its_documents_in_tabs(client, base):
@@ -357,3 +360,65 @@ def test_each_repo_has_its_own_conversation(make):
 def test_an_engine_that_cannot_be_reached(make):
     at = page(ApiClient("http://127.0.0.1:1"), repo=None)
     assert "Engine unreachable" in " ".join(e.value for e in at.error)
+
+
+def test_apply_button_sends_the_skill_for_the_picked_change(make):
+    w = make()
+    (w.base / "demo" / "openspec" / "changes" / "add-x" / "tasks.md").write_text("- [ ] one\n")
+    at = chat_page(w)
+    assert at.button(key="act_apply").disabled and "Changes view" in at.button(key="act_apply").help
+    at = view(refresh(at), "changes")
+    assert at.button(key="act_apply").help == "/openspec-apply-change add-x (store `demo`)"
+    at.button(key="act_apply").click().run()
+    at = finish(w, at, change="add-x")
+    assert w.agent.calls[0].prompt.startswith("/openspec-apply-change add-x (store `demo`)\n\n[Console:")
+    assert "phase: build" in chat_text(at)
+
+
+def test_save_exploration_after_a_conversation(make):
+    w = make()
+    at = chat_page(w)
+    at.button(key="act_explore").click().run()
+    at = finish(w, at)
+    at.text_input(key="act_name_demo_None").input("add-idea")
+    at.button(key="act_save").click().run()
+    finish(w, at)
+    assert "`explore.md`" in w.agent.calls[1].prompt and "`add-idea`" in w.agent.calls[1].prompt
+
+
+def test_buttons_are_off_without_the_code(make):
+    w = make()
+    (w.base / "nocode" / "openspec").mkdir(parents=True)
+    at = chat_page(w, "nocode")
+    assert all(at.button(key=f"act_{a}").disabled for a in ("explore", "design", "apply", "archive"))
+
+
+def test_the_accept_all_toggle(make):
+    w = make([("ask", "Bash", {"command": "touch thing"})])
+    at = chat_page(w)
+    toggle = at.toggle(key="chat_accept_all_demo")
+    assert toggle.label == "Accept All" and not toggle.value and "nothing is undone" in toggle.help
+    at.chat_input[0].set_value("go").run()
+    w.waiting()
+    at.run()
+    assert not at.toggle(key="chat_accept_all_demo").disabled  # while the request is waiting
+    at.toggle(key="chat_accept_all_demo").set_value(True).run()
+    at = finish(w, at)
+    assert [r.allow for r in w.agent.replies] == [True] and not at.sidebar.code
+    assert "Accept All is on" in chat_text(at) and "Accepted automatically: Bash: touch thing" in chat_text(at)
+    at.toggle(key="chat_accept_all_demo").set_value(False).run()
+    assert "Accept All is on" not in chat_text(at) and w.view()["accept_all"] is False
+
+
+def test_a_destructive_request_says_why_it_waits(make):
+    w = make([("ask", "Bash", {"command": "rm thing"})])
+    at = chat_page(w)
+    at.toggle(key="chat_accept_all_demo").set_value(True).run()
+    at.chat_input[0].set_value("go").run()
+    item = w.waiting()
+    at.run()
+    assert "Looks destructive (`rm`)" in chat_text(at) and not w.agent.replies
+    at.button(key=f"chat_deny_{item['id']}").click().run()
+    finish(w, at)
+    assert [r.allow for r in w.agent.replies] == [False]
+

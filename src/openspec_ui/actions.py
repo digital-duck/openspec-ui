@@ -1,0 +1,56 @@
+"""The Console's workflow buttons: what each one asks the agent. A button is only a shortcut for typing; none has to
+come before another."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from typing import Any, Optional
+
+from .phase import APPLY_COMMAND, change_state
+
+LABELS = {"explore": "Explore", "design": "Design", "apply": "Apply", "archive": "Archive", "save": "Save exploration"}
+STEPS = ("explore", "design", "apply", "archive")  # the workflow's order; the buttons never move
+FITS = {"explore": "explore", "design": "design", "build": "apply", "archive": "archive"}  # phase -> the step to highlight
+_CHANGE_NAME = re.compile(r"[a-z0-9]+([_-]+[a-z0-9]+)*")  # older changes are named `<repo>__<change>`
+
+
+def prompt(action: str, repo: str, root: Path, change: Optional[str], name: Optional[str] = None) -> str:
+    """The text sent for `action`. Raises ValueError when there is nothing for it to act on."""
+    store, state = f"(store `{repo}`)", change_state(root, change)
+    if action == "save":
+        target = (name or "").strip()
+        if not _CHANGE_NAME.fullmatch(target):
+            raise ValueError("name the change to save into, in kebab-case")
+        if change_state(root, target) == "archived":
+            raise ValueError(f"{target} is archived; save into an open or a new change")
+        return (f"Save what we explored as `explore.md` of change `{target}` {store}. Create the change with "
+                "`openspec new change` if it does not exist. Summarize the findings, options and decisions of this "
+                "conversation, and write nothing else.")
+    if action not in STEPS:
+        raise ValueError(f"unknown action {action!r}")
+    if action == "explore":
+        return " ".join(w for w in ("/openspec-explore", change if state else None, store) if w)
+    if state == "archived":
+        raise ValueError(f"{change} is archived")
+    if action == "design":
+        return " ".join(w for w in ("/openspec-propose", change if state else None, store) if w)
+    if state != "open":
+        raise ValueError("pick a change in the Changes view first")
+    command = APPLY_COMMAND if action == "apply" else "/openspec-archive-change"
+    return f"{command} {change} {store}"
+
+
+def listed(repo: str, root: Path, change: Optional[str], phase: str, talked: bool) -> list[dict[str, Any]]:
+    """The buttons in order: [{id, label, enabled, suggested, hint}]. The hint is what will be sent, or why not."""
+    found = []
+    for action in (*STEPS, "save"):
+        try:
+            if action == "save":
+                enabled, hint = talked, "Keep this exploration as a change's explore.md" if talked else "Nothing explored yet"
+            else:
+                enabled, hint = True, prompt(action, repo, root, change)
+        except ValueError as e:
+            enabled, hint = False, str(e)
+        found.append({"id": action, "label": LABELS[action], "enabled": enabled, "suggested": action == FITS[phase], "hint": hint})
+    return found

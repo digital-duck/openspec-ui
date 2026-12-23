@@ -1,4 +1,4 @@
-"""Console entry point: `openspec-ui ui` (or `streamlit run` on this file). The Console is the one page."""
+"""Console entry point: `openspec-ui ui` (or `streamlit run` on this file). Two pages: the Console and the Chat Log."""
 
 from pathlib import Path
 
@@ -6,7 +6,8 @@ import streamlit as st
 
 HERE = Path(__file__).parent
 
-st.set_page_config(page_title="openspec-ui console", page_icon=":material/terminal:", layout="wide")
+st.set_page_config(page_title="OpenSpec Console", page_icon=":material/terminal:", layout="wide")
 st.navigation([
-    st.Page(HERE / "console_page.py", title="Console", icon=":material/terminal:", default=True),
-]).run()
+    st.Page(HERE / "console_page.py", title="OpenSpec Console", icon=":material/terminal:", default=True),
+    st.Page(HERE / "chat_log_page.py", title="Chat Log", icon=":material/history:"),
+], position="sidebar").run()

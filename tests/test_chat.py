@@ -246,3 +246,52 @@ def test_the_database_folder_is_created_by_the_migration(tmp_path, monkeypatch):
     cfg.set_main_option("script_location", str(root / "migrations"))
     command.upgrade(cfg, "head")
     assert (tmp_path / "home" / "openspec" / "openspec-ui.sqlite3").is_file()
+
+
+def test_accept_all_allows_what_is_waiting_and_what_follows_but_not_questions(make):
+    inp = {"questions": [{"question": "Which?", "options": [{"label": "A"}]}]}
+    w = make([("ask", "Bash", {"command": "one"}), ("ask", "Bash", {"command": "two"}), ("ask", "AskUserQuestion", inp)],
+             [("ask", "Bash", {"command": "three"})])
+    assert w.view()["accept_all"] is False
+    w.send()
+    w.waiting()
+    assert w.post("accept-all", on=True).json() == {"accept_all": True}
+    question = w.wait(lambda v: v["pending"] and v["pending"][0]["kind"] == "question")["pending"][0]
+    assert [r.allow for r in w.agent.replies] == [True, True]
+    w.post("answer", id=question["id"], answers={"Which?": "A"})
+    view = w.wait()
+    assert [e["data"]["decision"] for e in view["events"] if e["kind"] == "permission_answer"] == ["auto", "auto"]
+    w.post("new")
+    assert w.view()["accept_all"] is False
+    w.send()
+    assert w.waiting()["input"] == {"command": "three"}
+
+
+def test_accept_all_can_be_turned_off_and_does_not_survive_a_restart(make):
+    w = make([("ask", "Bash", {"command": "x"})])
+    w.post("accept-all", on=True)
+    w.post("accept-all", on=False)
+    w.send()
+    w.waiting()
+    w.post("accept-all", on=True)
+    w.wait()
+    w.stop()
+    w.start()
+    assert w.view()["accept_all"] is False
+    assert w.http.post("/chat/accept-all", json={"repo": "nope", "on": True}).status_code == 422
+
+
+def test_accept_all_leaves_destructive_calls_to_the_user(make):
+    w = make([("ask", "Bash", {"command": "rm -rf build"}), ("ask", "Bash", {"command": "ls"}),
+              ("ask", "Bash", {"command": "sqlite3 a.db 'delete from t'"})])
+    w.send()
+    first = w.waiting()
+    assert first["destructive"] == "rm"
+    w.post("accept-all", on=True)  # does not sweep up the one that is waiting
+    assert w.view()["pending"][0]["id"] == first["id"] and not w.agent.replies
+    w.post("answer", id=first["id"], decision="deny")
+    second = w.wait(lambda v: v["pending"] and v["pending"][0]["id"] != first["id"])["pending"][0]
+    assert second["destructive"] == "delete from"  # `ls` between them ran without asking
+    w.post("answer", id=second["id"], decision="once")
+    w.wait()
+    assert [r.allow for r in w.agent.replies] == [False, True, True]

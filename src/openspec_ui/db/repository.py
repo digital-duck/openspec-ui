@@ -162,3 +162,20 @@ class SqlRepository:
         with Session(self._engine) as s:
             stmt = select(ChatTurn).where(ChatTurn.workspace_id == workspace_id, ChatTurn.repo == repo).order_by(ChatTurn.created_at)
             return list(s.exec(stmt))
+
+    # --- reads for the Chat Log (never write)
+    def chat_sessions(self, workspace_id: str) -> Sequence[ChatSession]:
+        with Session(self._engine) as s:
+            stmt = select(ChatSession).where(ChatSession.workspace_id == workspace_id).order_by(ChatSession.created_at)
+            return list(s.exec(stmt))
+
+    def chat_session(self, workspace_id: str, session_id: uuid.UUID) -> Optional[ChatSession]:
+        with Session(self._engine) as s:
+            found = s.get(ChatSession, session_id)
+            return found if found is not None and found.workspace_id == workspace_id else None
+
+    def workspace_chat_events(self, workspace_id: str) -> Sequence[ChatEvent]:
+        """Every recorded event of the workspace, in conversation order."""
+        with Session(self._engine) as s:
+            stmt = select(ChatEvent).where(ChatEvent.workspace_id == workspace_id).order_by(ChatEvent.session_id, ChatEvent.seq)
+            return list(s.exec(stmt))

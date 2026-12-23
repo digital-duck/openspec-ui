@@ -16,9 +16,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
 
+from . import actions
 from .agent.base import QUESTION_TOOL, ChatRunner, Reply, RunnerUnavailable, TurnRequest, agent_env
 from .config import Settings
 from .db.models import ChatEvent, ChatSession, ChatTurn, utcnow
+from .destructive import looks_destructive
 from .phase import applied, phase
 from .roadmap import RoadmapError, RoadmapTool
 from .runner.events import EventKind
@@ -83,6 +85,7 @@ class _Live:
     task: Optional[asyncio.Task] = None
     pending: dict[str, _Pending] = field(default_factory=dict)
     allowed: set[str] = field(default_factory=set)
+    accept_all: bool = False  # only ever set by the user; off again after a restart or a new conversation
     unsaved: list[ChatEvent] = field(default_factory=list)
     warning: Optional[str] = None
 
@@ -148,13 +151,24 @@ class ChatService:
         store = await asyncio.to_thread(self.roadmaps.store, repo)
         live = self._live(repo)
         events = self._events(live, after) if live.session else []
+        phase_now = self._phase(repo, live, store, change)
         return {
+            "actions": actions.listed(repo, Path(store["store"]), change, phase_now, bool(live.session)),
             "repo": repo, "path": store["path"], "missing": store["missing"], "running": live.running,
-            "warning": live.warning, "change": change, "phase": self._phase(repo, live, store, change),
+            "warning": live.warning, "change": change, "phase": phase_now, "accept_all": live.accept_all,
             "session": str(live.session.id) if live.session else None,
             "pending": [p.item for p in live.pending.values()],
             "events": [{"seq": e.seq, "kind": e.kind, "data": e.payload, "at": e.created_at.isoformat()} for e in events],
         }
+
+    async def act(self, repo: str, action: str, change: Optional[str] = None, name: Optional[str] = None) -> dict[str, Any]:
+        """A workflow button: send what it stands for."""
+        store = await asyncio.to_thread(self.roadmaps.store, repo)
+        try:
+            message = actions.prompt(action, repo, Path(store["store"]), change, name)
+        except ValueError as e:
+            raise ChatError(str(e)) from None
+        return await self.send(repo, message, change)
 
     async def send(self, repo: str, message: str, change: Optional[str] = None) -> dict[str, Any]:
         message = message.strip()
@@ -248,12 +262,17 @@ class ChatService:
 
     async def _ask(self, repo: str, live: _Live, tool: str, inp: dict[str, Any]) -> Reply:
         question = tool == QUESTION_TOOL
-        if not question and _allow_key(tool, inp) in live.allowed:
-            self._record(repo, live, "permission_answer", {"tool": tool, "input": inp, "decision": "session"})
-            return Reply(True)
+        destructive = None if question else looks_destructive(tool, inp)
+        if not question:
+            # Accept All never answers what looks destructive; "allow session" is the user's yes to this very command
+            decision = ("session" if _allow_key(tool, inp) in live.allowed
+                        else "auto" if live.accept_all and not destructive else None)
+            if decision:
+                self._record(repo, live, "permission_answer", {"tool": tool, "input": inp, "decision": decision})
+                return Reply(True)
         ask_id = uuid.uuid4().hex
         item = ({"id": ask_id, "kind": "question", "questions": inp.get("questions") or []} if question
-                else {"id": ask_id, "kind": "permission", "tool": tool, "input": inp})
+                else {"id": ask_id, "kind": "permission", "tool": tool, "input": inp, "destructive": destructive})
         pending = live.pending[ask_id] = _Pending(item, asyncio.get_running_loop().create_future())
         self._record(repo, live, "question" if question else "permission_request", item)
         try:
@@ -266,7 +285,7 @@ class ChatService:
             return Reply(True, updated_input={**inp, "answers": answer})
         if answer == "session":
             live.allowed.add(_allow_key(tool, inp))
-        return Reply(answer in ("once", "session"), message="the user denied this")
+        return Reply(answer in ("once", "session", "auto"), message="the user denied this")
 
     def answer(self, repo: str, ask_id: str, decision: Optional[str] = None,
                answers: Optional[dict[str, str]] = None) -> dict[str, Any]:
@@ -288,6 +307,21 @@ class ChatService:
             pending.future.set_result(decision)
         live.pending.pop(ask_id, None)
         return {"answered": True}
+
+    async def accept_all(self, repo: str, on: bool) -> dict[str, Any]:
+        """Allow the permission requests of this conversation without asking. Questions, and calls that look
+        destructive, still wait for the user."""
+        await asyncio.to_thread(self.roadmaps.store, repo)
+        live = self._live(repo)
+        live.accept_all = on
+        if on:  # what is waiting now is accepted too
+            for ask_id, pending in list(live.pending.items()):
+                if pending.item["kind"] == "permission" and not pending.item["destructive"] and not pending.future.done():
+                    self._record(repo, live, "permission_answer",
+                                 {"tool": pending.item["tool"], "input": pending.item["input"], "decision": "auto"})
+                    pending.future.set_result("auto")
+                    live.pending.pop(ask_id, None)
+        return {"accept_all": on}
 
     def _release(self, repo: str, live: _Live, why: str) -> None:
         """Deny whatever is still waiting."""
@@ -328,6 +362,7 @@ class ChatService:
                 raise ChatError("The log could not be written, so the old conversation stays open")
         live.session, live.seq, live.warning = None, -1, None
         live.allowed.clear()
+        live.accept_all = False
         return {"new": True}
 
     async def shutdown(self) -> None:

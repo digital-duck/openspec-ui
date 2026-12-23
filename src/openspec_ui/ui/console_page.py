@@ -1,13 +1,12 @@
 """Console page: a repo's milestones, its specs and changes with their documents, and a chat with the agent.
 
-The repo controls, view links and chat are in the sidebar. Specs and Changes show a list beside the picked entry's documents.
-Views and entries are links: the URL (`?repo=&view=&item=`) says what is shown, so it can be bookmarked. The change picked
+The repo controls, view picker and chat are in the sidebar. Specs and Changes show a list beside the picked entry's documents.
+The URL (`?repo=&view=&item=`) says what is shown, so it can be bookmarked; entries are links. The change picked
 in the Changes view is the one the chat is about.
 
 Presentation only. Every state, count and total comes from the engine's payload (ApiClient); nothing is computed here.
 """
 
-import os
 from datetime import datetime
 from typing import Any, Optional
 
@@ -15,6 +14,7 @@ import streamlit as st
 
 from openspec_ui.ui.chat_panel import show_chat
 from openspec_ui.ui.client import ApiClient, ApiError
+from openspec_ui.ui.shared import LINK_STYLE, get_client, selected  # noqa: F401
 
 STATE_TEXT = {
     "planned": "planned",
@@ -24,29 +24,8 @@ STATE_TEXT = {
 }
 CHANGE_EMOJI = {"archived": "✅", "complete": "📦", "active": "🚧", "planned": "🗓️"}
 SPEC_EMOJI = {"published": "✅", "modifying": "🚧", "draft": "📝"}
-VIEWS = {"milestones": (":material/flag:", "Milestones"), "specs": (":material/description:", "Specs"),
-         "changes": (":material/change_circle:", "Changes")}
+VIEWS = {"milestones": "Milestones", "specs": "Specs", "changes": "Changes"}
 CHANGE_TABS = ("proposal", "design", "tasks")
-# Streamlit shades every link to the current page and cuts long labels off; these links all point here, so undo both.
-# Only the picked one, marked by `selected()`, should stand out.
-LINK_STYLE = """<style>
-[data-testid="stPageLink"] a { background: transparent; }
-[data-testid="stPageLink"] a:hover { text-decoration: underline; }
-[data-testid="stPageLink"] a span, [data-testid="stPageLink"] a p {
-    white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; font-weight: 400; }
-[data-testid="stPageLink"] a strong { font-weight: 700; }
-</style>"""
-
-
-def get_client() -> ApiClient:
-    """The page's client. Tests seed `st.session_state['_client']`."""
-    if "_client" not in st.session_state:
-        st.session_state["_client"] = ApiClient(os.environ.get("OPENSPEC_UI_API_URL", "http://127.0.0.1:8000"))
-    return st.session_state["_client"]
-
-
-def selected(label: str) -> str:
-    return f":primary[**{label}**]"
 
 
 def item_row(item: dict[str, Any], priority: Optional[str] = None) -> dict[str, Any]:
@@ -182,9 +161,14 @@ def current_view() -> str:
     return view if view in VIEWS else "milestones"
 
 
+def open_view(repo: str) -> None:
+    st.query_params.pop("item", None)
+    st.query_params.update({"repo": repo, "view": st.session_state["roadmap_view"]})
+
+
 def sidebar(client: ApiClient) -> tuple[str, bool, bool, str]:
     """(repo, refresh clicked, snapshot clicked, snapshot name). The repo is '' until a registered one is chosen."""
-    st.subheader("Console")
+    st.subheader("OpenSpec Console")
     title, button = st.columns([4, 1], vertical_alignment="center")  # a widget's own label cannot hold a button
     with title:
         st.markdown("Repo")
@@ -215,8 +199,9 @@ def sidebar(client: ApiClient) -> tuple[str, bool, bool, str]:
                                  help="Keeps a dated copy in openspec/roadmaps/. It is never overwritten.")
         with button:
             save = st.form_submit_button("\U0001F4F7", key="roadmap_snapshot", disabled=not repo, help="Snapshot")
-    for view, (icon, label) in VIEWS.items():
-        link(selected(label) if view == current_view() else label, repo, view, icon=icon)
+    st.session_state["roadmap_view"] = current_view()  # the URL decides what is shown; the dropdown changes the URL
+    st.selectbox("View", list(VIEWS), format_func=VIEWS.get, key="roadmap_view", on_change=open_view, args=(repo,),
+                 disabled=not repo)
     return repo, refresh, save, name.strip()
 
 
@@ -253,6 +238,8 @@ def content(client: ApiClient, repo: str, refresh: bool, save: bool, snapshot_na
 
 def render() -> None:
     client = get_client()
+    if "repo" not in st.query_params and "console_place" in st.session_state:  # back from the other page, whose link names nothing
+        st.query_params.update(st.session_state["console_place"])
     st.html(LINK_STYLE)
     try:
         with st.sidebar:
@@ -268,6 +255,8 @@ def render() -> None:
             st.info("No repo is registered. Run `graph-store register <folder>`.")
         return
     change = content(client, repo, refresh, save, snapshot_name)
+    if "repo" in st.query_params:
+        st.session_state["console_place"] = st.query_params.to_dict()
     with st.sidebar:
         show_chat(client, repo, change)
 
