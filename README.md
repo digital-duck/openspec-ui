@@ -31,7 +31,7 @@ Set via environment variables (all optional), in the shell that runs the engine:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OPENSPEC_UI_DATABASE_URL` | `sqlite:///~/openspec/openspec-ui.sqlite3` | Storage backend |
+| `OPENSPEC_UI_DATABASE_URL` | `sqlite:///~/openspec/data/openspec-ui/openspec-ui.sqlite3` | Storage backend |
 | `OPENSPEC_UI_RUNNER` | `cli` | How the Console runs the agent: `cli` (`claude -p`) or `sdk` (Claude Agent SDK) |
 | `OPENSPEC_UI_GRAPH_STORE` | `graph-store` | Command that lists repos and writes roadmaps |
 | `OPENSPEC_UI_BIND_HOST` | `127.0.0.1` | Loopback only in v1 |

@@ -22,7 +22,7 @@ def expand_database_url(url: str) -> str:
 @dataclass(frozen=True)
 class Settings:
     # Database URL; the only place the storage backend is chosen.
-    database_url: str = "sqlite:///~/openspec/openspec-ui.sqlite3"
+    database_url: str = "sqlite:///~/openspec/data/openspec-ui/openspec-ui.sqlite3"
     # Where worktrees live; `graph-store` clones there too.
     worktree_dir: Path = Path("~/openspec/worktree")
     # How the Console runs the agent: "cli" (`claude -p`) or "sdk" (the Claude Agent SDK).

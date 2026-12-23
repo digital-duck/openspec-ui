@@ -230,7 +230,7 @@ def test_the_default_database_does_not_depend_on_the_start_folder(tmp_path, monk
         (tmp_path / name).mkdir()
         monkeypatch.chdir(tmp_path / name)
         urls.add(load_settings({}).database_url)
-    assert urls == {f"sqlite:///{tmp_path}/home/openspec/openspec-ui.sqlite3"}
+    assert urls == {f"sqlite:///{tmp_path}/home/openspec/data/openspec-ui/openspec-ui.sqlite3"}
     assert load_settings({"OPENSPEC_UI_DATABASE_URL": "postgresql://db/x"}).database_url == "postgresql://db/x"
     assert load_settings({"OPENSPEC_UI_DATABASE_URL": "sqlite:///./mine.db"}).database_url == "sqlite:///./mine.db"
 
@@ -245,7 +245,7 @@ def test_the_database_folder_is_created_by_the_migration(tmp_path, monkeypatch):
     cfg = Config(str(root / "alembic.ini"))
     cfg.set_main_option("script_location", str(root / "migrations"))
     command.upgrade(cfg, "head")
-    assert (tmp_path / "home" / "openspec" / "openspec-ui.sqlite3").is_file()
+    assert (tmp_path / "home" / "openspec" / "data" / "openspec-ui" / "openspec-ui.sqlite3").is_file()
 
 
 def test_accept_all_allows_what_is_waiting_and_what_follows_but_not_questions(make):

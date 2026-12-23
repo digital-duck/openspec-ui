@@ -146,7 +146,7 @@ Flexible gates: **you** are never made to approve anything, and **the agent** wa
 | An approval you choose to give | `openspec/decisions.yaml` | no |
 | Messages, agent actions, permission answers | database (passive log) | no |
 
-The database is SQLite at `~/openspec/openspec-ui.sqlite3` by default, the same file whatever folder you start from.
+The database is SQLite at `~/openspec/data/openspec-ui/openspec-ui.sqlite3` by default, the same file whatever folder you start from.
 `OPENSPEC_UI_DATABASE_URL` changes it. Claude Code's own transcripts under `~/.claude/projects/` are separate.
 
 ```yaml
