@@ -5,8 +5,7 @@
 
 The tests use a scripted agent. This is the only check of the whole flow with real Claude Code, on your subscription.
 
-It uses the **`notes`** repo (small, no open changes) and a throwaway change, **`add-console-check`**, that adds one small
-Markdown file. Any other clean registered repo works too; then replace `notes` and the paths below.
+It uses the **`notes`** repo (small, no open changes) and a throwaway change, **`add-console-check`**, that adds one small Markdown file. Any other clean registered repo works too; then replace `notes` and the paths below.
 
 | What | Where |
 |---|---|
@@ -16,8 +15,7 @@ Markdown file. Any other clean registered repo works too; then replace `notes` a
 
 ## 1. Before you start
 
-1. Check that both places are clean. Both commands should print nothing. If they don't, commit that work first or pick another
-   repo, because the cleanup at the end throws changes away.
+1. Check that both places are clean. Both commands should print nothing. If they don't, commit that work first or pick another repo, because the cleanup at the end throws changes away.
 
    ```bash
    git -C ~/projects/digital-duck/notes status --short
@@ -25,8 +23,7 @@ Markdown file. Any other clean registered repo works too; then replace `notes` a
    ```
 
 2. Open http://127.0.0.1:8501, pick **notes** under Repo and open the **View** dropdown.
-   - [ ] It lists **Decisions**. If not, the engine or page is running old code: stop both, start `openspec-ui serve` and
-         `openspec-ui ui` again, and reload.
+   - [ ] It lists **Decisions**. If not, the engine or page is running old code: stop both, start `openspec-ui serve` and `openspec-ui ui` again, and reload.
 3. Leave **Accept All** off, so you see each permission request. Allow what is needed for this change. Deny any commit or push.
 4. If the repo already has a conversation, click **New conversation**.
 
@@ -83,8 +80,7 @@ If tasks are left open, ask the agent to finish them before you go on.
     cat ~/openspec/graph-store/notes/openspec/decisions.yaml
     ```
 
-    - [ ] Two `approved` entries, one with `document: proposal` and one with `document: tasks`, each with a `fingerprint`, `by`
-          and `at`.
+    - [ ] Two `approved` entries, one with `document: proposal` and one with `document: tasks`, each with a `fingerprint`, `by` and `at`.
     - [ ] An `answered` entry for the greeting with your answer, `asked_by: agent` and `change: add-console-check`.
     - [ ] An `answered` entry for each other question you answered, for example the one about syncing.
     - [ ] No `pending` entries, and none for the permission requests.
@@ -125,15 +121,10 @@ git -C ~/projects/digital-duck/notes restore . && git -C ~/projects/digital-duck
 git -C ~/openspec/graph-store restore notes && git -C ~/openspec/graph-store clean -fd notes
 ```
 
-Keep the `notes` in the `graph-store` commands. That repo also holds the uncommitted work of other stores, `ui` among them.
-The conversation stays in the Chat Log.
+Keep the `notes` in the `graph-store` commands. That repo also holds the uncommitted work of other stores, `ui` among them. The conversation stays in the Chat Log.
 
 ## Result
 
-**It fails if** a turn can't start or finish, a question is not in `decisions.yaml` or your answer does not reach the agent, an
-approval is missing or covers more than one document, or the Chat Log lacks a turn. Note the step and what you saw, and leave
-3.1 open.
+**It fails if** a turn can't start or finish, a question is not in `decisions.yaml` or your answer does not reach the agent, an approval is missing or covers more than one document, or the Chat Log lacks a turn. Note the step and what you saw, and leave 3.1 open.
 
-**If every box in parts 1 to 6 holds,** tick 3.1 in
-`~/openspec/graph-store/ui/openspec/changes/add-console-actions/tasks.md`, or ask in the chat: "tick task 3.1 for
-add-console-actions and archive".
+**If every box in parts 1 to 6 holds,** tick 3.1 in `~/openspec/graph-store/ui/openspec/changes/add-console-actions/tasks.md`, or ask in the chat: "tick task 3.1 for add-console-actions and archive".

@@ -1,7 +1,6 @@
 # Claude review of `gemini-chat-2026-12-14.md`
 
-Date: 2026-12-14
-Status: DRAFT, awaiting replies on every `[REPLY]` item below.
+Date: 2026-12-14 Status: DRAFT, awaiting replies on every `[REPLY]` item below.
 
 Reply in place: write your answer on the line after `[REPLY]` (or after the question). Once the open items are settled, I start the OpenSpec workflow (explore -> propose -> apply), using OpenSpec to build openspec-ui, and the working demo becomes the pitch for an initial pilot.
 

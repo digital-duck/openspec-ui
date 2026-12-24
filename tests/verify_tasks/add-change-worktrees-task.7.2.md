@@ -3,8 +3,7 @@
 > With a throwaway GitHub repo registered by URL, in a real browser and with the real agent (both runners): run two changes at
 > once, answer a prompt in each, restart the engine and continue one, merge a pull request by squashing, archive, and remove the worktree.
 
-The tests use real git but a scripted agent and a stand-in for `gh`. This is the only check with real Claude Code and GitHub. It
-uses your subscription and creates a private GitHub repo.
+The tests use real git but a scripted agent and a stand-in for `gh`. This is the only check with real Claude Code and GitHub. It uses your subscription and creates a private GitHub repo.
 
 ## 0. upgrade gh
 ```bash
@@ -46,9 +45,7 @@ gh --version
    graph-store locations | grep -A1 pocketflow      # its folder is under ~/openspec/worktree
    ```
 
-   Do not clone it yourself first: `register` clones it and refuses a folder that is already there with a different form of the
-   URL (https against ssh). The store id is the folder name in lower case, **`pocketflow`**; the folder, the GitHub repo and the
-   `.changes` paths below keep `PocketFlow`.
+   Do not clone it yourself first: `register` clones it and refuses a folder that is already there with a different form of the URL (https against ssh). The store id is the folder name in lower case, **`pocketflow`**; the folder, the GitHub repo and the `.changes` paths below keep `PocketFlow`.
 
 4. Registering writes `openspec/config.yaml` into the clone. Commit and push it there, or the worktrees will not have it:
 
@@ -95,16 +92,14 @@ gh --version
 
 ## 5. Clean up
 
-Look before deleting. These remove only what this check made; the first one deletes the GitHub repo for good and may first need
-`gh auth refresh -s delete_repo`.
+Look before deleting. These remove only what this check made; the first one deletes the GitHub repo for good and may first need `gh auth refresh -s delete_repo`.
 
 ```bash
 gh repo delete PocketFlow
 rm -rf ~/openspec/worktree/PocketFlow ~/openspec/worktree/.changes/PocketFlow
 ```
 
-In the `graph-store` checkout, undo what registering `pocketflow` added (its folder, its entry in the registry and README), and run
-`openspec store unregister pocketflow`.
+In the `graph-store` checkout, undo what registering `pocketflow` added (its folder, its entry in the registry and README), and run `openspec store unregister pocketflow`.
 
 ## Result
 

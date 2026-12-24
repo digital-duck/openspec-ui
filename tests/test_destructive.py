@@ -30,3 +30,38 @@ def test_other_tools_are_judged_by_name():
     assert looks_destructive("mcp__db__delete_rows", {}) and looks_destructive("mcp__drive__trash_file", {})
     assert looks_destructive("Write", {"file_path": "a", "content": "rm -rf /"}) is None
     assert looks_destructive("Edit", {}) is None
+
+
+@pytest.mark.parametrize("command", [
+    'd=$(mktemp -d)\nrm -rf "$d"',
+    'd=$(mktemp -d); cd "$d" && make test; rm -rf "$d"',
+    'tmp="$(mktemp -d /tmp/x.XXXX)"; rm -rf "$tmp"/sub "${tmp}"',
+    "t=`mktemp`; rm -f $t",
+    "rm -rf /tmp/demo-1",
+    "rm -rf /var/tmp/demo /tmp/other 2>/dev/null || true",
+    'rm -rf "$TMPDIR/demo"',
+    "rmdir /tmp/demo",
+])
+def test_cleaning_up_a_scratch_folder_is_not_destructive(command):
+    assert looks_destructive("Bash", {"command": command}) is None
+
+
+@pytest.mark.parametrize("command", [
+    'rm -rf "$d"',                                   # not known to be temp
+    'd=$(mktemp -d); d=$HOME; rm -rf "$d"',          # set again
+    'd=$(mktemp -d); rm -rf "$d"/..',
+    'd=$(mktemp -d); rm -rf "$d"; rm -rf ~/work',
+    'd=$(mktemp -d); rm -rf "$d" ~/work',
+    "rm -rf /tmp",
+    "rm -rf /tmp/",
+    "rm -rf /tmp/*",
+    "rm -rf /tmp/../home/me",
+    "rm -rf /tmp/$X",
+    "rm -rf /tmp/x --no-preserve-root",
+    "rm /tmp/x; sudo rm /tmp/y",
+    "git rm -rf /tmp/x",
+    "ls /tmp | xargs rm -rf",
+    "rm -rf $(mktemp -d)/../..",
+])
+def test_anything_beyond_scratch_cleanup_is_still_destructive(command):
+    assert looks_destructive("Bash", {"command": command})
