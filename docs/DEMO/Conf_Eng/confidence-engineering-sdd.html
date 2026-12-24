@@ -67,8 +67,8 @@
   .kbd { display: inline-block; border: 1px solid rgba(255,255,255,.35); border-radius: 6px; padding: 1px 9px; margin: 0 2px; font-size: 16px; }
 
   /* toc: one entry per slide, read down the left column then the right */
-  .toc { display: grid; grid-template-columns: 1.15fr .85fr; grid-template-rows: repeat(8, auto); grid-auto-flow: column; gap: 12px 40px; }
-  .toc a { display: flex; align-items: center; gap: 22px; text-decoration: none; padding: 13px 24px; border-radius: 14px;
+  .toc { display: grid; grid-template-columns: 1.15fr .85fr; grid-template-rows: repeat(10, auto); grid-auto-flow: column; gap: 6px 40px; }
+  .toc a { display: flex; align-items: center; gap: 22px; text-decoration: none; padding: 9px 24px; border-radius: 14px;
            background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.1); transition: background .2s, border-color .2s; }
   .toc a:hover, .toc a:focus-visible { background: rgba(20,184,166,.16); border-color: var(--teal-2); outline: none; }
   .toc .n { font-size: 28px; font-weight: 800; color: var(--teal-2); min-width: 44px; }
@@ -107,6 +107,17 @@
   .steps li { counter-increment: s; position: relative; padding-left: 64px; margin-top: 20px; }
   .steps li::before { content: counter(s); position: absolute; left: 0; top: -2px; width: 44px; height: 44px; border-radius: 50%;
                       background: var(--teal); color: #fff; font-weight: 800; font-size: 21px; display: flex; align-items: center; justify-content: center; }
+
+  /* reference cards on the dark closing slide */
+  .card.ref-card { background: rgba(255,255,255,.05); border-color: rgba(255,255,255,.12); border-top: 5px solid var(--teal-2); box-shadow: none; padding: 20px 30px 22px; }
+  .card.ref-card h3 { color: var(--teal-2); font-size: 24px; margin-bottom: 8px; }
+  .card.ref-card li { color: #CBD5E1; font-size: 20px; line-height: 1.4; }
+  .card.ref-card li + li { margin-top: 6px; }
+
+  /* appendix tables */
+  table.appx { font-size: 21px; }
+  table.appx th, table.appx td { padding: 12px 18px; line-height: 1.36; vertical-align: top; }
+  .appx-note { font-size: 22px; margin-top: 16px; }
 
   /* links */
   a.ref { color: inherit; text-decoration: underline; text-decoration-color: var(--teal-2); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
@@ -163,7 +174,7 @@
     <a href="#6" data-goto="6"><span class="n">06</span><span class="t">Practices that make it real</span></a>
     <a href="#7" data-goto="7"><span class="n">07</span><span class="t">Verification tools by layer</span></a>
     <a href="#8" data-goto="8"><span class="n">08</span><span class="t">Four open-source SDD tools compared</span></a>
-    <a href="#9" data-goto="9"><span class="n">09</span><span class="t">Spec-driven development, lightweight</span></a>
+    <a href="#9" data-goto="9"><span class="n">09</span><span class="t">OpenSpec: lightweight for brownfield</span></a>
     <a href="#10" data-goto="10"><span class="n">10</span><span class="t">Every AI change passes the same gates</span></a>
     <a href="#11" data-goto="11"><span class="n">11</span><span class="t">openspec-ui: an agent around the loop</span></a>
     <a href="#12" data-goto="12"><span class="n">12</span><span class="t">Architecture: prototype now, AWS later</span></a>
@@ -173,6 +184,9 @@
     <a href="#16" data-goto="16"><span class="n">16</span><span class="t">Turn “I hope” into evidence</span></a>
     <a href="#17" data-goto="17"><span class="n">17</span><span class="t">Next steps and open questions</span></a>
     <a href="#18" data-goto="18"><span class="n">18</span><span class="t">References</span></a>
+    <a href="#19" data-goto="19"><span class="n">19</span><span class="t">Appendix: the problem</span></a>
+    <a href="#20" data-goto="20"><span class="n">20</span><span class="t">Appendix: the tools</span></a>
+    <a href="#21" data-goto="21"><span class="n">21</span><span class="t">Appendix: evaluations</span></a>
   </nav>
 </section>
 
@@ -285,7 +299,7 @@
 <!-- 9 SDD with OpenSpec -->
 <section class="slide" aria-label="SDD with OpenSpec">
   <p class="kicker">04 · SDD with OpenSpec</p>
-  <h2>Spec-driven development, lightweight</h2>
+  <h2>OpenSpec: lightweight for brownfield</h2>
   <div class="grid g-5-7">
     <div class="card navy">
       <span class="tag" style="background:var(--teal);color:#fff">The loop</span>
@@ -646,27 +660,89 @@
 <!-- 18 References -->
 <section class="slide dark" aria-label="References">
   <p class="kicker">Thank you</p>
-  <h2>References</h2>
-  <div class="grid g2" style="gap:14px 64px">
-    <ul style="color:#CBD5E1">
-      <li style="color:#CBD5E1;font-size:21px">The New Stack: <a class="ref" href="https://thenewstack.io/ai-code-confidence-gap/" target="_blank" rel="noopener">“The code confidence gap nobody's talking about”</a> (Oct 2026)</li>
-      <li style="color:#CBD5E1;font-size:21px">Andrew Carlson: <a class="ref" href="https://andrewcarlsonnext.substack.com/p/confidence-engineering" target="_blank" rel="noopener">“Confidence Engineering”</a> (Substack, 2026)</li>
-      <li style="color:#CBD5E1;font-size:21px">Martin Fowler's site: <a class="ref" href="https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html" target="_blank" rel="noopener">Understanding Spec-Driven Development: Kiro, spec-kit, and Tessl</a></li>
-      <li style="color:#CBD5E1;font-size:21px">Felipe Fontoura: <a class="ref" href="https://felipefontoura.com/articles/spec-driven-development-tools-compared/" target="_blank" rel="noopener">OpenSpec vs Superpowers vs Spec Kit (Oct 2026)</a></li>
-      <li style="color:#CBD5E1;font-size:21px">O'Reilly Radar: <a class="ref" href="https://www.oreilly.com/radar/ai-is-writing-our-code-faster-than-we-can-verify-it/" target="_blank" rel="noopener">“AI is writing our code faster than we can verify it”</a></li>
-      <li style="color:#CBD5E1;font-size:21px">Salesforce Engineering: <a class="ref" href="https://engineering.salesforce.com/why-ai-generated-code-is-easy-but-engineering-trust-is-hard/" target="_blank" rel="noopener">“Why AI-Generated Code Is Easy but Engineering Trust Is Hard”</a></li>
-    </ul>
-    <ul style="color:#CBD5E1">
-      <li style="color:#CBD5E1;font-size:21px">Uvik Software: <a class="ref" href="https://uvik.net/blog/spec-driven-development-benchmark/" target="_blank" rel="noopener">Spec-Driven Development Benchmark 2026</a></li>
-      <li style="color:#CBD5E1;font-size:21px">Ran the Builder: <a class="ref" href="https://ranthebuilder.cloud/blog/i-tested-three-spec-driven-ai-tools-here-s-my-honest-take/" target="_blank" rel="noopener">I Tested Three Spec-Driven AI Tools</a></li>
-      <li style="color:#CBD5E1;font-size:21px">arXiv 2606.04967: <a class="ref" href="https://arxiv.org/abs/2606.04967" target="_blank" rel="noopener">From Prompt to Process: frameworks for AI software development agents</a></li>
-      <li style="color:#CBD5E1;font-size:21px"><a class="ref" href="https://github.com/Fission-AI/OpenSpec/blob/main/docs/opsx.md" target="_blank" rel="noopener">OpenSpec docs: OPSX workflow</a></li>
-      <li style="color:#CBD5E1;font-size:21px"><a class="ref" href="https://github.github.com/spec-kit/" target="_blank" rel="noopener">GitHub Spec Kit documentation</a></li>
-      <li style="color:#CBD5E1;font-size:21px"><a class="ref" href="https://github.com/bmad-code-org/BMAD-METHOD/releases" target="_blank" rel="noopener">BMAD Method releases</a></li>
-      <li style="color:#CBD5E1;font-size:21px"><a class="ref" href="https://github.com/obra/superpowers" target="_blank" rel="noopener">Superpowers</a></li>
-      <li style="color:#CBD5E1;font-size:21px"><a class="ref" href="https://kiro.dev/docs/specs/" target="_blank" rel="noopener">AWS Kiro: Specs documentation</a></li>
-    </ul>
+  <h2 style="margin-bottom:28px">References</h2>
+  <div class="grid g2" style="gap:24px 40px;align-items:start">
+    <div class="grid" style="gap:20px">
+      <div class="card ref-card"><h3>The problem</h3>
+        <ul>
+          <li>Andrew Carlson: <a class="ref" href="https://andrewcarlsonnext.substack.com/p/confidence-engineering" target="_blank" rel="noopener">“Confidence Engineering”</a> (Substack, 2026)</li>
+          <li>The New Stack: <a class="ref" href="https://thenewstack.io/ai-code-confidence-gap/" target="_blank" rel="noopener">“The code confidence gap nobody's talking about”</a> (Oct 2026)</li>
+          <li>O'Reilly Radar: <a class="ref" href="https://www.oreilly.com/radar/ai-is-writing-our-code-faster-than-we-can-verify-it/" target="_blank" rel="noopener">“AI is writing our code faster than we can verify it”</a></li>
+          <li>Salesforce Engineering: <a class="ref" href="https://engineering.salesforce.com/why-ai-generated-code-is-easy-but-engineering-trust-is-hard/" target="_blank" rel="noopener">“Why AI-Generated Code Is Easy but Engineering Trust Is Hard”</a></li>
+          <li>arXiv 2606.04967: <a class="ref" href="https://arxiv.org/abs/2606.04967" target="_blank" rel="noopener">From Prompt to Process: frameworks for AI software development agents</a></li>
+        </ul>
+      </div>
+      <div class="card ref-card"><h3>The tools</h3>
+        <ul>
+          <li><a class="ref" href="https://github.com/Fission-AI/OpenSpec/blob/main/docs/opsx.md" target="_blank" rel="noopener">OpenSpec docs: OPSX workflow</a></li>
+          <li><a class="ref" href="https://github.github.com/spec-kit/" target="_blank" rel="noopener">GitHub Spec Kit documentation</a></li>
+          <li><a class="ref" href="https://github.com/bmad-code-org/BMAD-METHOD/releases" target="_blank" rel="noopener">BMAD Method releases</a></li>
+          <li><a class="ref" href="https://github.com/obra/superpowers" target="_blank" rel="noopener">Superpowers</a></li>
+          <li><a class="ref" href="https://kiro.dev/docs/specs/" target="_blank" rel="noopener">AWS Kiro: Specs documentation</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="grid" style="gap:20px">
+      <div class="card ref-card"><h3>Evaluations</h3>
+      <ul>
+        <li>Uvik Software: <a class="ref" href="https://uvik.net/blog/spec-driven-development-benchmark/" target="_blank" rel="noopener">Spec-Driven Development Benchmark 2026</a></li>
+        <li>Ran the Builder: <a class="ref" href="https://ranthebuilder.cloud/blog/i-tested-three-spec-driven-ai-tools-here-s-my-honest-take/" target="_blank" rel="noopener">I Tested Three Spec-Driven AI Tools</a></li>
+        <li>Martin Fowler's site: <a class="ref" href="https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html" target="_blank" rel="noopener">Understanding Spec-Driven Development: Kiro, spec-kit, and Tessl</a></li>
+        <li>Felipe Fontoura: <a class="ref" href="https://felipefontoura.com/articles/spec-driven-development-tools-compared/" target="_blank" rel="noopener">OpenSpec vs Superpowers vs Spec Kit (Oct 2026)</a></li>
+      </ul>
+    </div>
+      <div class="card ref-card"><h3>Extensions</h3>
+        <ul>
+          <li><a class="ref" href="https://github.com/digital-duck/openspec-ui" target="_blank" rel="noopener">https://github.com/digital-duck/openspec-ui</a></li>
+          <li><a class="ref" href="https://github.com/felipefontoura/pi-sdd-kit" target="_blank" rel="noopener">https://github.com/felipefontoura/pi-sdd-kit</a></li>
+        </ul>
+      </div>
+    </div>
   </div>
+</section>
+
+<!-- 19 Appendix: The problem -->
+<section class="slide" aria-label="Appendix: The problem">
+  <p class="kicker">Appendix · The problem</p>
+  <h2 style="margin-bottom:24px">A well-argued problem, mostly without measurements</h2>
+  <table class="appx">
+    <tr><th style="width:19%">Source</th><th style="width:47%">What it says</th><th style="width:34%">How much weight I give it</th></tr>
+    <tr><td><b><a class="ref" href="https://thenewstack.io/ai-code-confidence-gap/" target="_blank" rel="noopener">The New Stack</a></b></td><td>Source of the slide 3 quote: code is abundant, confidence in it is not.</td><td>Not reviewed: the site refused an automated fetch.</td></tr>
+    <tr><td><b><a class="ref" href="https://andrewcarlsonnext.substack.com/p/confidence-engineering" target="_blank" rel="noopener">Carlson</a></b><br>essay</td><td>Authority should be earned from evidence and re-earned after a model or prompt change. Checks that share one source are one check. Old controls pile up as “control debt”.</td><td>Best ideas in the set. A proposal, not evidence: its examples are stated to be illustrative.</td></tr>
+    <tr><td><b><a class="ref" href="https://www.oreilly.com/radar/ai-is-writing-our-code-faster-than-we-can-verify-it/" target="_blank" rel="noopener">Stellman</a></b><br>O'Reilly Radar</td><td>AI writes code faster than we can verify it; bring back requirements-traced quality engineering.</td><td>Sound argument. It promotes the author's own tool. It warns that a “trust fell from 70% to 33%” figure was stitched together by AI.</td></tr>
+    <tr><td><b><a class="ref" href="https://engineering.salesforce.com/why-ai-generated-code-is-easy-but-engineering-trust-is-hard/" target="_blank" rel="noopener">Salesforce</a></b><br>engineering blog</td><td>Green tests can validate a misread requirement. Agents look up facts; humans make judgment calls. Trace every success criterion to a test.</td><td>Practical and worth copying. One feature, one team, no baseline.</td></tr>
+    <tr><td><b><a class="ref" href="https://arxiv.org/abs/2606.04967" target="_blank" rel="noopener">de Macedo</a></b><br>arXiv 2606.04967</td><td>Compares six frameworks on six dimensions. None is strong on all. OpenSpec scores 6 of 12, with 0 for roles and validation.</td><td>Useful map. Scored by one rater from documentation; the author also wrote one of the six.</td></tr>
+  </table>
+  <p class="appx-note">Shared thread: passing checks do not show that the agent understood what was meant.</p>
+</section>
+
+<!-- 20 Appendix: The tools -->
+<section class="slide" aria-label="Appendix: The tools">
+  <p class="kicker">Appendix · The tools</p>
+  <h2 style="margin-bottom:24px">The tools differ most in how much process they impose</h2>
+  <table class="appx">
+    <tr><th style="width:14%">Tool</th><th style="width:48%">Current documentation says</th><th style="width:38%">What to watch</th></tr>
+    <tr><td><b><a class="ref" href="https://github.com/Fission-AI/OpenSpec/blob/main/docs/opsx.md" target="_blank" rel="noopener">OpenSpec</a></b></td><td>Actions, not phases: any artifact can be edited at any time. Core: explore, propose, apply, update, sync, archive.</td><td><code>validate</code> checks documents only; testing the app is up to you, by hand or with tools like Playwright. Dependencies are not approval gates.</td></tr>
+    <tr><td><b><a class="ref" href="https://github.github.com/spec-kit/" target="_blank" rel="noopener">Spec Kit</a></b></td><td>Specify, plan, tasks, implement, converge; now also bug-fix and idea-assessment processes. 43 integration options.</td><td>The most extensible. Community extensions are not audited.</td></tr>
+    <tr><td><b><a class="ref" href="https://github.com/bmad-code-org/BMAD-METHOD/releases" target="_blank" rel="noopener">BMAD</a></b></td><td>v7.3: one developer agent builds, tests and reviews, with low / medium / high review effort. Small changes go straight to build.</td><td>Changed a lot. Slide 8 and the benchmark describe older versions.</td></tr>
+    <tr><td><b><a class="ref" href="https://github.com/obra/superpowers" target="_blank" rel="noopener">Superpowers</a></b></td><td>Brainstorm, plan, worktree, subagents, strict test-first, code review. Skills trigger on their own.</td><td>Covers execution, keeps no long-lived spec: a possible complement to OpenSpec.</td></tr>
+    <tr><td><b><a class="ref" href="https://kiro.dev/docs/specs/" target="_blank" rel="noopener">Kiro</a></b></td><td>Requirements, design and tasks files; independent tasks run in parallel; property-based tests in the IDE.</td><td>Proprietary. Its Quick Spec mode has no approval gates.</td></tr>
+  </table>
+  <p class="appx-note">These are the makers' own descriptions. I did not install or test any of them for this appendix.</p>
+</section>
+
+<!-- 21 Appendix: Evaluations -->
+<section class="slide" aria-label="Appendix: Evaluations">
+  <p class="kicker">Appendix · Evaluations</p>
+  <h2 style="margin-bottom:24px">Early evidence: specs help on larger changes, cost more on small ones</h2>
+  <table class="appx">
+    <tr><th style="width:17%">Source</th><th style="width:45%">Finding</th><th style="width:38%">Limits</th></tr>
+    <tr><td><b><a class="ref" href="https://uvik.net/blog/spec-driven-development-benchmark/" target="_blank" rel="noopener">Uvik benchmark</a></b><br>50 Python tickets</td><td>Merged: OpenSpec 42, Kiro 41, BMAD 41, Spec Kit 40, no spec 36. No gain on 1–2 file tickets; 80% vs 50% on 6+ files. Review defects 0.46 vs 0.86.</td><td>Vendor study, one model, private code. Stated noise is ±10 points, so Spec Kit's lead over no spec is inside it.</td></tr>
+    <tr><td><b><a class="ref" href="https://ranthebuilder.cloud/blog/i-tested-three-spec-driven-ai-tools-here-s-my-honest-take/" target="_blank" rel="noopener">Kdosha</a></b><br>Ran the Builder</td><td>One real feature: OpenSpec ranked first overall. Both OpenSpec and Spec Kit trusted caller-supplied context for authorization, and neither flagged it.</td><td>One person, February 2026 versions, subjective weighting.</td></tr>
+    <tr><td><b><a class="ref" href="https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html" target="_blank" rel="noopener">Böckeler</a></b><br>Fowler's site</td><td>Spec-first is valuable, but heavy workflows overshoot small tasks, create review overload, and agents still ignore instructions.</td><td>Thoughtful and independent. 2025; did not cover OpenSpec.</td></tr>
+    <tr><td><b><a class="ref" href="https://felipefontoura.com/articles/spec-driven-development-tools-compared/" target="_blank" rel="noopener">Fontoura</a></b></td><td>Same small change in four tools: near-identical code, cost 8× apart. OpenSpec guessed an open decision wrongly and flagged it. No tool enforced approval.</td><td>One run each on a tiny repo; the author sells a competing tool.</td></tr>
+  </table>
+  <p class="appx-note">My reading: use a spec when a change is large or unclear, keep a light path for small ones, and make approval something the tool enforces.</p>
 </section>
 
 </main>
