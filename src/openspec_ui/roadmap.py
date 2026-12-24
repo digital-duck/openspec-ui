@@ -1,4 +1,4 @@
-"""Roadmaps of OpenSpec repos, through the `graph-store roadmap` command.
+"""Roadmaps of OpenSpec repos, through the store command (`graph-store` or `openspec-store`) and its `roadmap` subcommand.
 
 The command owns repo resolution, generation, snapshots and every rule about them; zinet loads the file it writes. Nothing
 about a roadmap is stored in the database: `milestones.yaml`, `roadmap.graph.yaml` and snapshots are files in the repo's
@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import subprocess
+import threading
 import time
+from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,7 +19,7 @@ from typing import Any
 from zinet import load_graph
 from zinet.openspec.roadmap import load_roadmap
 
-REQUIRES = "the Console needs a current `graph-store` with `roadmap` and `locations` (set OPENSPEC_UI_GRAPH_STORE to its path)"
+REQUIRES = "the Console needs a current `{name}` with `roadmap` and `locations` (set OPENSPEC_UI_STORE_COMMAND to its name or path)"
 CACHE_SECONDS = 3.0  # one page view asks for the registered repos several times
 
 
@@ -44,15 +46,35 @@ def _markdown(base: Path, relative: str) -> str | None:
 
 
 class RoadmapTool:
-    def __init__(self, binary: str = "graph-store", timeout: float = 60.0) -> None:
+    def __init__(self, binary: str = "graph-store", timeout: float = 60.0, store_dir: Path | str | None = None) -> None:
         self.binary, self.timeout = binary, timeout
+        self.store_dir = Path(store_dir).expanduser() if store_dir else None
         self._stores: tuple[float, list[dict[str, Any]]] | None = None
+        self._writing: dict[str, threading.Lock] = defaultdict(threading.Lock)  # per repo: two turns can end together
+
+    @property
+    def name(self) -> str:
+        """The command as a person types it: the file name, not the path it was configured with."""
+        return Path(self.binary).name or self.binary
+
+    def info(self, version: bool = False) -> dict[str, Any]:
+        """Which command and checkout are in force. The version costs a subprocess, so it is asked for only on request."""
+        found: dict[str, Any] = {"command": self.binary, "name": self.name, "store_dir": str(self.store_dir) if self.store_dir else None,
+                                 "version": None}
+        if version:
+            try:
+                done = subprocess.run([self.binary, "--version"], capture_output=True, text=True, timeout=5)
+                text = (done.stdout or done.stderr).strip()
+                found["version"] = text.splitlines()[0][:80] if text and done.returncode == 0 else None
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return found
 
     def _exec(self, argv: list[str]) -> str:
         try:
             done = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout)
         except FileNotFoundError:
-            raise RoadmapError(f"`{argv[0]}` not found: {REQUIRES}") from None
+            raise RoadmapError(f"`{argv[0]}` not found: {REQUIRES.format(name=self.name)}") from None
         except subprocess.TimeoutExpired:
             raise RoadmapError(f"`{argv[0]}` did not finish within {self.timeout:g} seconds") from None
         except OSError as e:
@@ -60,7 +82,7 @@ class RoadmapTool:
         if done.returncode != 0:
             message = (done.stderr.strip() or done.stdout.strip() or f"exit code {done.returncode}").removeprefix("Error: ")
             if "No such command" in message or "No such option" in message:
-                message = f"`{argv[0]}` is too old: {REQUIRES}"
+                message = f"`{argv[0]}` is too old: {REQUIRES.format(name=self.name)}"
             raise RoadmapError(message)
         return done.stdout
 
@@ -68,11 +90,16 @@ class RoadmapTool:
         """The registered stores with where their code is: [{id, store, path, missing, url}]."""
         if not fresh and self._stores and time.monotonic() - self._stores[0] < CACHE_SECONDS:
             return self._stores[1]
+        argv = [self.binary, "locations", "--json"]
+        if self.store_dir:
+            if not self.store_dir.is_dir():
+                raise RoadmapError(f"OPENSPEC_UI_STORE_DIR is {str(self.store_dir)!r}, which is not a folder")
+            argv += ["--store", str(self.store_dir)]
         try:
             found = [{"id": s["id"], "store": s["store"], "path": s["path"], "missing": s["missing"], "url": s["url"]}
-                     for s in json.loads(self._exec([self.binary, "locations", "--json"]))["stores"]]
+                     for s in json.loads(self._exec(argv))["stores"]]
         except (ValueError, KeyError, TypeError) as e:
-            raise RoadmapError(f"unexpected `graph-store locations` output: {e}") from None
+            raise RoadmapError(f"unexpected `{self.name} locations` output: {e}") from None
         self._stores = (time.monotonic(), found)
         return found
 
@@ -81,7 +108,7 @@ class RoadmapTool:
         for store in self.stores():
             if store["id"] == repo:
                 return store
-        raise RoadmapError(f"{repo!r} is not a registered repo; register it with `graph-store register <folder>`")
+        raise RoadmapError(f"{repo!r} is not a registered repo; register it with `{self.name} register <folder>`")
 
     def _graph_store(self, repo: str, *args: str) -> str:
         self.store(repo)
@@ -137,13 +164,15 @@ class RoadmapTool:
                 "documents": [{"label": label, "path": path, "text": _markdown(base, path)} for label, path in wanted]}
 
     def refresh(self, repo: str) -> dict[str, Any]:
-        self._graph_store(repo)
-        return self.read(repo)
+        with self._writing[repo]:
+            self._graph_store(repo)
+            return self.read(repo)
 
     def snapshot(self, repo: str, name: str) -> dict[str, Any]:
         """Save a named snapshot; returns the refreshed roadmap plus `snapshot`, the saved file."""
         if not name.strip():
             raise RoadmapError("Enter a snapshot name")
-        out = self._graph_store(repo, f"--snapshot={name}")
+        with self._writing[repo]:
+            out = self._graph_store(repo, f"--snapshot={name}")
         saved = next((line.removeprefix("snapshot ") for line in out.splitlines() if line.startswith("snapshot ")), None)
         return {**self.read(repo), "snapshot": saved}

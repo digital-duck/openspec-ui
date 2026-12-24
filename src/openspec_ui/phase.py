@@ -10,6 +10,7 @@ from zinet.openspec.reader import parse_tasks
 
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 APPLY_COMMAND = "/openspec-apply-change"
+ARCHIVE_COMMAND = "/openspec-archive-change"
 
 
 def applied(change: str, messages: list[tuple[str, Optional[str]]]) -> bool:

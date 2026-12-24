@@ -2,7 +2,7 @@
 
 The repo controls, view picker and chat are in the sidebar. Specs and Changes show a list beside the picked entry's documents.
 The URL (`?repo=&view=&item=`) says what is shown, so it can be bookmarked; entries are links. The change picked
-in the Changes view is the one the chat is about.
+in the Changes view is the one the chat is about; in a repo cloned from a URL it has a conversation and a worktree of its own.
 
 Presentation only. Every state, count and total comes from the engine's payload (ApiClient); nothing is computed here.
 """
@@ -15,7 +15,7 @@ import streamlit as st
 
 from openspec_ui.ui.chat_panel import question_form, show_chat
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import LINK_STYLE, get_client, selected  # noqa: F401
+from openspec_ui.ui.shared import LINK_STYLE, get_client, selected, store_name  # noqa: F401
 
 STATE_TEXT = {
     "planned": "planned",
@@ -147,6 +147,40 @@ def document_actions(client: ApiClient, repo: str, change: str, document: dict[s
     st.rerun()
 
 
+def show_worktree(client: ApiClient, repo: str, change: str, path: str) -> None:
+    """Removing the worktree of an archived change: a look at what would go with it, then a yes."""
+    key = f"worktree_{repo}_{change}"
+    found = st.session_state.get(key)
+    try:
+        if found is None:
+            if st.button("Remove worktree", key=f"{key}_check", type="tertiary",
+                         help=f"This change still has its own folder, {path}. Looks whether it can go; nothing is removed yet."):
+                st.session_state[key] = client.worktree_check(repo, change)
+                st.rerun()
+            return
+        with st.container(border=True):
+            if found["allowed"]:
+                st.markdown(f"Remove `{found['path']}` and its local branch? The pull request is merged.")
+                if found["lost"]:
+                    st.warning("These files are not in git and will be deleted with it: " + ", ".join(f"`{f}`" for f in found["lost"]))
+            else:
+                st.warning(f"The worktree is kept. {found['reason']}")
+                if found["by_hand"]:
+                    st.caption("If you know that the work is merged, remove it yourself:")
+                    st.code("\n".join(found["by_hand"]), language="bash", wrap_lines=True)
+            with st.container(horizontal=True):
+                yes = found["allowed"] and st.button("Remove it", key=f"{key}_yes", type="primary")
+                no = st.button("Keep it" if found["allowed"] else "Close", key=f"{key}_no")
+        if yes:
+            del st.session_state[key]
+            client.worktree_remove(repo, change, found["lost"])
+        if yes or no:
+            st.session_state.pop(key, None)
+            st.rerun()
+    except ApiError as e:
+        st.error(e.message, title="The worktree was not removed")
+
+
 def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: bool = False) -> None:
     try:
         payload = client.roadmap_document(repo, kind, name)
@@ -156,6 +190,8 @@ def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: 
     documents, broken = payload["documents"], payload.get("decisions_error")
     if broken:
         st.warning(f"Approvals cannot be shown or added. {broken}")
+    if payload.get("worktree") and not is_open:
+        show_worktree(client, repo, name, payload["worktree"])
     found = {d["label"]: d for d in documents}
     # a change always offers proposal, design and tasks, so an unwritten one is visible as such
     # exploration notes come first, as they do in the work, but only when there are some
@@ -344,7 +380,7 @@ def sidebar(client: ApiClient) -> tuple[str, bool]:
     with title:
         st.markdown("Repo")
     with button:
-        reload = st.button("\U0001F5C2\uFE0F", key="repo_reload", help="Reload the list of repos registered with graph-store")
+        reload = st.button("\U0001F5C2\uFE0F", key="repo_reload", help=f"Reload the list of repos registered with {store_name(client)}")
     repos = client.roadmap_repos(fresh=reload)
     labels = {r["value"]: r["label"] for r in repos}
     default = next((i for i, r in enumerate(repos) if r["default"]), 0)
@@ -429,9 +465,9 @@ def render() -> None:
     if not repo:
         linked = st.query_params.get("repo")
         if linked:
-            st.info(f"`{linked}` is not a registered repo. Register it with `graph-store register <folder>`, or pick another.")
+            st.info(f"`{linked}` is not a registered repo. Register it with `{store_name(client)} register <folder>`, or pick another.")
         else:
-            st.info("No repo is registered. Run `graph-store register <folder>`.")
+            st.info(f"No repo is registered. Run `{store_name(client)} register <folder>`.")
         return
     change = content(client, repo, refresh)
     if "repo" in st.query_params:

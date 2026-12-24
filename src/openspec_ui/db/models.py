@@ -121,7 +121,7 @@ class Event(SQLModel, table=True):
 
 
 class ChatSession(SQLModel, table=True):
-    """One conversation with the agent about one repo."""
+    """One conversation with the agent about one repo, or about one change of a repo whose changes have their own worktrees."""
 
     __tablename__ = "chat_session"
 
@@ -129,6 +129,7 @@ class ChatSession(SQLModel, table=True):
     user_id: str
     workspace_id: str = Field(index=True)
     repo: str = Field(index=True)
+    change_name: Optional[str] = None  # the change it belongs to; None: the repo's own conversation
     agent_session_id: Optional[str] = None
     closed: bool = False
     created_at: datetime = _ts()

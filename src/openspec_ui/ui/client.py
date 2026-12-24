@@ -34,6 +34,9 @@ class ApiClient:
     def roadmap_repos(self, fresh: bool = False) -> list[dict]:
         return self._call("GET", "/roadmap/repos", params={"fresh": True} if fresh else {})
 
+    def roadmap_tool(self) -> dict:
+        return self._call("GET", "/roadmap/tool")
+
     def roadmap(self, repo: str) -> dict:
         return self._call("GET", "/roadmap", params={"repo": repo})
 
@@ -62,24 +65,31 @@ class ApiClient:
     def chat_send(self, repo: str, message: str, change: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/send", json={"repo": repo, "message": message, "change": change})
 
-    def chat_accept_all(self, repo: str, on: bool) -> dict:
-        return self._call("POST", "/chat/accept-all", json={"repo": repo, "on": on})
+    def chat_accept_all(self, repo: str, on: bool, change: Optional[str] = None) -> dict:
+        return self._call("POST", "/chat/accept-all", json={"repo": repo, "on": on, "change": change})
 
     def chat_action(self, repo: str, action: str, change: Optional[str] = None, name: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/action", json={"repo": repo, "action": action, "change": change, "name": name})
 
-    def chat_batch(self, repo: str, changes: list[str]) -> dict:
-        return self._call("POST", "/chat/batch", json={"repo": repo, "changes": changes})
+    def chat_batch(self, repo: str, changes: list[str], change: Optional[str] = None) -> dict:
+        return self._call("POST", "/chat/batch", json={"repo": repo, "changes": changes, "change": change})
 
     def chat_answer(self, repo: str, ask_id: str, decision: Optional[str] = None,
                     answers: Optional[dict] = None) -> dict:
         return self._call("POST", "/chat/answer", json={"repo": repo, "id": ask_id, "decision": decision, "answers": answers})
 
-    def chat_stop(self, repo: str) -> dict:
-        return self._call("POST", "/chat/stop", json={"repo": repo})
+    def chat_stop(self, repo: str, change: Optional[str] = None) -> dict:
+        return self._call("POST", "/chat/stop", json={"repo": repo, "change": change})
 
-    def chat_new(self, repo: str) -> dict:
-        return self._call("POST", "/chat/new", json={"repo": repo})
+    def chat_new(self, repo: str, change: Optional[str] = None) -> dict:
+        return self._call("POST", "/chat/new", json={"repo": repo, "change": change})
+
+    # the worktree of an archived change
+    def worktree_check(self, repo: str, change: str) -> dict:
+        return self._call("GET", "/worktree/check", params={"repo": repo, "change": change}, timeout=60.0)  # asks GitHub
+
+    def worktree_remove(self, repo: str, change: str, seen: list[str]) -> dict:
+        return self._call("POST", "/worktree/remove", json={"repo": repo, "change": change, "seen": seen}, timeout=60.0)
 
     def request_change(self, repo: str, change: str, document: str, comment: str) -> dict:
         return self._call("POST", "/chat/request-change",

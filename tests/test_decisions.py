@@ -1,5 +1,8 @@
 """The decisions file, the agent's questions in it, and approvals, through the module and the HTTP API."""
+import multiprocessing
 import os
+import subprocess
+import time
 
 import pytest
 import yaml
@@ -272,3 +275,53 @@ def test_decisions_do_not_need_the_database(make):  # noqa: F811
     w.wait()
     w.repo.chat_events = w.repo.open_chat = None  # any use of the log would fail
     assert entries(w)[0]["answers"] == ANSWER
+
+
+# --- writers take turns
+
+def _add_many(args):
+    root, who = args
+    for n in range(15):
+        d.ask(root, f"{who}-{n}", ASK["questions"], None, "design", "s")
+
+
+def _hold(root, ready):
+    with d._locked(root):
+        ready.set()
+        time.sleep(60)
+
+
+@pytest.fixture
+def checkout(tmp_path):
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "ui" / "openspec").mkdir(parents=True)
+    return tmp_path / "ui"
+
+
+def test_processes_that_write_at_once_lose_no_entry(checkout):
+    with multiprocessing.get_context("spawn").Pool(4) as pool:
+        pool.map(_add_many, [(checkout, who) for who in "abcd"])
+    assert len(d.listed(checkout)) == 60
+    status = subprocess.run(["git", "status", "--porcelain", "-uall"], cwd=checkout, capture_output=True, text=True).stdout
+    assert status.split() == ["??", "ui/openspec/decisions.yaml"]
+
+
+def test_a_writer_waits_a_limited_time_and_a_killed_one_blocks_nobody(checkout, monkeypatch):
+    monkeypatch.setattr(d, "LOCK_WAIT", 0.2)
+    ctx = multiprocessing.get_context("spawn")
+    ready = ctx.Event()
+    holder = ctx.Process(target=_hold, args=(checkout, ready))
+    holder.start()
+    assert ready.wait(20)
+    with pytest.raises(d.DecisionError, match="nothing was changed"):
+        ask(checkout)
+    assert d.listed(checkout) == []
+    holder.kill()
+    holder.join()
+    ask(checkout)
+    assert d.pending_count(checkout) == 1  # and it stays pending without holding anything
+    d.approve(checkout, "other", "design", "design", "m", "u")
+
+
+def test_each_store_of_a_checkout_has_its_own_lock(checkout):
+    assert d.lock_file(checkout) != d.lock_file(checkout.parent / "other") and d.lock_file(checkout).parent.name == ".git"

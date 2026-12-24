@@ -11,9 +11,14 @@ from pathlib import Path
 from zinet.openspec.roadmap import roadmap_text
 
 base = Path({base!r})
+if sys.argv[1] == "--version":
+    print("graph-store-stub 9.9"); sys.exit(0)
 if sys.argv[1] == "locations":  # registered: `demo` with code in <base>/code, and `nocode` without
     import json
+    (base / "locations.args").write_text(" ".join(sys.argv[2:]))
     code = base / "code"
+    if (base / "code.path").is_file():  # a clone made elsewhere
+        code = Path((base / "code.path").read_text())
     added = base / "added.txt"  # repos registered after the test began
     extra = [{"id": n, "store": str(base / n), "path": None, "missing": False, "url": None}
              for n in (added.read_text().split() if added.is_file() else [])]
@@ -54,7 +59,7 @@ def script(path: Path, text: str) -> str:
 
 
 def graph_store(base: Path) -> str:
-    return script(base / "graph-store-stub", GRAPH_STORE.replace("{python}", sys.executable).replace("{base!r}", repr(str(base))))
+    return script(base / "graph-store", GRAPH_STORE.replace("{python}", sys.executable).replace("{base!r}", repr(str(base))))
 
 
 def make_store(base: Path, name: str = "demo") -> Path:

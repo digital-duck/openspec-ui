@@ -25,7 +25,7 @@ def world(tmp_path):
     folder = tmp_path / "stores"
     folder.mkdir()
     stub.make_store(folder)
-    settings = replace(settings_for(tmp_path), graph_store_binary=stub.graph_store(folder))
+    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(folder))
     db = make_engine(settings)
     SQLModel.metadata.create_all(db)
     repo = SqlRepository(db)

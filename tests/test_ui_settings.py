@@ -115,3 +115,26 @@ def test_an_unreachable_engine_is_said(world):
 
     at = open_settings(Down("http://engine.test", http=world[1]._http))
     assert "Engine unreachable" in text(at) or at.error
+
+
+def test_the_page_shows_the_repo_store_command_and_checkout_read_only(tmp_path, monkeypatch):
+    import roadmap_stub as stub
+    monkeypatch.delenv("ANTHROPIC_MODEL", raising=False)
+    folder = tmp_path / "co"
+    folder.mkdir()
+    base = tmp_path / "stores"
+    base.mkdir()
+    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(base), store_dir=folder)
+    db = make_engine(settings)
+    SQLModel.metadata.create_all(db)
+    with TestClient(create_app(SqlRepository(db), settings)) as http:
+        at = open_settings(ApiClient("http://engine.test", http=http))
+    rows = [r for i in range(len(at.dataframe)) for r in table(at, i) if "Command" in r]
+    assert rows == [{"Command": stub.graph_store(base), "Version": "graph-store-stub 9.9", "Checkout": str(folder)}]
+    assert "OPENSPEC_UI_STORE_COMMAND" in text(at) and "OPENSPEC_UI_STORE_DIR" in text(at)
+
+
+def test_the_repo_store_block_says_when_no_checkout_is_set(world):
+    at = open_settings(world[1])
+    rows = [r for i in range(len(at.dataframe)) for r in table(at, i) if "Command" in r]
+    assert len(rows) == 1 and rows[0]["Checkout"] == "the command's own"

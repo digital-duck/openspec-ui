@@ -70,6 +70,14 @@ def agents_table(agents: list[dict[str, Any]]) -> None:
                  hide_index=True, alt="Known coding agents")
 
 
+def store_table(store: dict[str, Any]) -> None:
+    st.subheader("Repo store")
+    st.dataframe([{"Command": store["command"], "Version": store["version"] or "-",
+                   "Checkout": store["store_dir"] or "the command's own"}], hide_index=True, alt="The repo store command in force")
+    st.caption("Set `OPENSPEC_UI_STORE_COMMAND` and `OPENSPEC_UI_STORE_DIR` in the shell that runs the engine, then restart it. "
+               "The older `OPENSPEC_UI_GRAPH_STORE` still works for the command.")
+
+
 def render() -> None:
     client = get_client()
     st.html(LINK_STYLE)
@@ -100,6 +108,7 @@ def render() -> None:
     st.caption(f"Settings file: `{data['file']}`. You may edit it too; extra model names go under `models:`.")
     st.subheader("Coding agents")
     agents_table(data["agents"])
+    store_table(data["store"])
 
 
 render()

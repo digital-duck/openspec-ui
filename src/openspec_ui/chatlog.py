@@ -1,6 +1,6 @@
 """The Chat Log: finding and rereading recorded conversations. Read-only; everything comes from the database.
 
-It never calls `graph-store`, so conversations of repos that are no longer registered still show.
+It never calls the store command, so conversations of repos that are no longer registered still show.
 Turns are grouped from the events (a `user` event starts one, `finished` ends it), so a turn that never finished still shows.
 Search runs here over decoded values: a SQL LIKE on the JSON column would miss text stored escaped.
 """

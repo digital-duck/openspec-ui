@@ -23,12 +23,15 @@ def expand_database_url(url: str) -> str:
 class Settings:
     # Database URL; the only place the storage backend is chosen.
     database_url: str = "sqlite:///~/openspec/data/openspec-ui/openspec-ui.sqlite3"
-    # Where worktrees live; `graph-store` clones there too.
+    # Where worktrees live; the store command clones there too.
     worktree_dir: Path = Path("~/openspec/worktree")
     # How the Console runs the agent: "cli" (`claude -p`) or "sdk" (the Claude Agent SDK).
     runner: str = "cli"
-    # The command that lists repos and writes roadmaps (graph-store); used by the Console.
-    graph_store_binary: str = "graph-store"
+    # The command that lists repos and writes roadmaps (`graph-store`, or `openspec-store` once you switch); used by the Console.
+    # OPENSPEC_UI_STORE_COMMAND; the older OPENSPEC_UI_GRAPH_STORE is read when it is not set.
+    store_command: str = "graph-store"
+    # The checkout of repo stores that command reads (OPENSPEC_UI_STORE_DIR). None: the command finds its own.
+    store_dir: Path | None = None
     # v1 is single-user and local: bind to loopback only.
     bind_host: str = "127.0.0.1"
     bind_port: int = 8000
@@ -51,6 +54,8 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     def get(name: str, default: str) -> str:
         return source.get(ENV_PREFIX + name, default)
 
+    store_command = get("STORE_COMMAND", "").strip() or get("GRAPH_STORE", "").strip() or defaults.store_command
+    store_dir = get("STORE_DIR", "").strip()
     host = get("BIND_HOST", defaults.bind_host)
     port = int(get("BIND_PORT", str(defaults.bind_port)))
     raw = get("MAX_TURNS", str(defaults.max_turns)).strip()
@@ -61,7 +66,8 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         database_url=expand_database_url(get("DATABASE_URL", defaults.database_url)),
         runner=get("RUNNER", defaults.runner).strip().lower(),
         worktree_dir=Path(get("WORKTREE_DIR", str(defaults.worktree_dir))).expanduser(),
-        graph_store_binary=get("GRAPH_STORE", defaults.graph_store_binary),
+        store_command=store_command,
+        store_dir=Path(store_dir).expanduser() if store_dir else None,
         bind_host=host,
         bind_port=port,
         max_turns=int(raw),

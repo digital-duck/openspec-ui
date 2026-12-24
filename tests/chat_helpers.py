@@ -29,7 +29,7 @@ class World:
         self.base = tmp_path / "stores"
         self.base.mkdir(exist_ok=True)
         stub.make_store(self.base)
-        self.settings = replace(settings_for(tmp_path), graph_store_binary=stub.graph_store(self.base))
+        self.settings = replace(settings_for(tmp_path), store_command=stub.graph_store(self.base))
         db = make_engine(self.settings)
         SQLModel.metadata.create_all(db)
         self.repo = SqlRepository(db)
@@ -39,7 +39,7 @@ class World:
 
     def start(self):
         """A fresh engine on the same database and files; what was only in memory is gone."""
-        roadmaps = RoadmapTool(self.settings.graph_store_binary)
+        roadmaps = RoadmapTool(self.settings.store_command)
         self.chat = ChatService(self.repo, self.settings, roadmaps, runner_factory=lambda: self.agent, sign_in=self.sign_in)
         self.app = create_app(self.repo, self.settings, self.chat)
         self.http = TestClient(self.app)

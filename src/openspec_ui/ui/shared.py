@@ -4,7 +4,7 @@ import os
 
 import streamlit as st
 
-from openspec_ui.ui.client import ApiClient
+from openspec_ui.ui.client import ApiClient, ApiError
 
 # Streamlit shades every link to the current page and cuts long labels off; these links all point here, so undo both.
 # Only the picked one, marked by `selected()`, should stand out.
@@ -48,3 +48,11 @@ def get_client() -> ApiClient:
 
 def selected(label: str) -> str:
     return f":primary[**{label}**]"
+
+
+def store_name(client: ApiClient) -> str:
+    """The store command's name for hint text, as the engine has it. The page makes up no rule: if it cannot ask, it says the default."""
+    try:
+        return client.roadmap_tool()["name"]
+    except (ApiError, KeyError, TypeError):
+        return "graph-store"

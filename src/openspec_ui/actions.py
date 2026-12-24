@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import Any, Optional
 
-from .phase import APPLY_COMMAND, change_state
+from .phase import APPLY_COMMAND, ARCHIVE_COMMAND, change_state
 
 LABELS = {"explore": "Explore", "design": "Design", "apply": "Apply", "archive": "Archive", "save": "Save exploration"}
 STEPS = ("explore", "design", "apply", "archive")  # the workflow's order; the buttons never move
@@ -37,7 +37,7 @@ def prompt(action: str, repo: str, root: Path, change: Optional[str], name: Opti
         return " ".join(w for w in ("/openspec-propose", change if state else None, store) if w)
     if state != "open":
         raise ValueError("pick a change in the Changes view first")
-    command = APPLY_COMMAND if action == "apply" else "/openspec-archive-change"
+    command = APPLY_COMMAND if action == "apply" else ARCHIVE_COMMAND
     return f"{command} {change} {store}"
 
 

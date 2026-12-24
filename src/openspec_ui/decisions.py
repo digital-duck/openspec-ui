@@ -3,22 +3,29 @@
 The file is the record; nothing here needs the database. It may be edited by hand, so it is read again every time and checked,
 and a file that does not hold decisions is reported and never overwritten. Writing adds an entry or fills a pending one; an entry
 that is resolved is never changed. YAML comments are not kept when the file is rewritten.
+
+Writers take turns: each holds a lock while it reads and writes the file, and never while a question waits for its answer. Only
+this module takes it; an edit by hand or by an agent does not.
 """
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import os
 import tempfile
+import time
 import uuid
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 import yaml
 
 PENDING, ANSWERED, APPROVED = "pending", "answered", "approved"
 STATUSES = (PENDING, ANSWERED, APPROVED)
+LOCK_WAIT = 10.0  # seconds; a writer holds the lock for milliseconds
 
 
 class DecisionError(RuntimeError):
@@ -155,6 +162,53 @@ def approval(root: Path, change: str, document: str, current: str) -> Optional[d
 
 # --- writing
 
+def _git_dir(folder: Path) -> Optional[Path]:
+    """The `.git` folder of the checkout that holds `folder`, if any."""
+    for parent in (folder, *folder.parents):
+        found = parent / ".git"
+        if found.is_dir():
+            return found
+        if found.is_file():  # a worktree: the file names the folder
+            named = Path(found.read_text(encoding="utf-8").strip().removeprefix("gitdir:").strip())
+            return named if named.is_absolute() else (parent / named).resolve()
+    return None
+
+
+def lock_file(root: Path) -> Path:
+    """A file of its own, since saving replaces `decisions.yaml`. In `.git`, so it is never committed and every engine that
+    uses this checkout finds the same one."""
+    path = file_of(root).resolve()
+    git = _git_dir(path.parent)
+    if git is None:
+        return path.with_name(".decisions.lock")
+    return git / f"openspec-ui-decisions-{hashlib.sha256(str(path).encode()).hexdigest()[:12]}.lock"  # one per store
+
+
+@contextmanager
+def _locked(root: Path) -> Iterator[None]:
+    """Hold the lock; the system frees it when the process ends, however it ends."""
+    try:
+        path = lock_file(root)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+    except OSError as e:
+        raise DecisionError(f"the decisions cannot be locked: {e}") from None
+    try:
+        end = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= end:
+                    raise DecisionError(f"another process is writing {file_of(root)}; nothing was changed, try again") from None
+                time.sleep(0.02)
+            except OSError as e:
+                raise DecisionError(f"the decisions cannot be locked: {e}") from None
+        yield
+    finally:
+        os.close(fd)
+
+
 def _save(root: Path, entries: list[dict[str, Any]]) -> None:
     path = file_of(root).resolve()  # a link stays a link
     text = yaml.safe_dump({"decisions": entries}, sort_keys=False, allow_unicode=True, width=120)
@@ -173,9 +227,10 @@ def _save(root: Path, entries: list[dict[str, Any]]) -> None:
 
 
 def _add(root: Path, entry: dict[str, Any]) -> dict[str, Any]:
-    entries = _load(root)
-    _check(entry, len(entries) + 1)
-    _save(root, [*entries, entry])
+    with _locked(root):
+        entries = _load(root)
+        _check(entry, len(entries) + 1)
+        _save(root, [*entries, entry])
     return entry
 
 
@@ -188,11 +243,12 @@ def ask(root: Path, decision_id: str, questions: list[dict[str, Any]], change: O
 
 def resolve(root: Path, decision_id: str, answers: dict[str, str], user: str) -> None:
     """Fill a pending entry with the user's answer."""
-    pending(root, decision_id)
-    entries = _load(root)
-    entry = next(e for e in entries if _text(e["id"]) == decision_id)
-    entry.update(status=ANSWERED, answers=dict(answers), by=user, at=now())
-    _save(root, entries)
+    with _locked(root):
+        pending(root, decision_id)
+        entries = _load(root)
+        entry = next(e for e in entries if _text(e["id"]) == decision_id)
+        entry.update(status=ANSWERED, answers=dict(answers), by=user, at=now())
+        _save(root, entries)
 
 
 def approve(root: Path, change: str, document: str, stage: str, mark: str, user: str) -> None:

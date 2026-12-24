@@ -112,10 +112,12 @@ class SqlRepository:
             return list(s.exec(stmt))
 
     # --- the Console's passive log
-    def open_chat(self, workspace_id: str, repo: str) -> Optional[ChatSession]:
+    def open_chat(self, workspace_id: str, repo: str, change: Optional[str] = None) -> Optional[ChatSession]:
+        """The open conversation of a change, or with None the repo's own."""
         with Session(self._engine) as s:
             stmt = (select(ChatSession)
-                    .where(ChatSession.workspace_id == workspace_id, ChatSession.repo == repo, ChatSession.closed == False)  # noqa: E712
+                    .where(ChatSession.workspace_id == workspace_id, ChatSession.repo == repo, ChatSession.change_name == change,
+                           ChatSession.closed == False)  # noqa: E712
                     .order_by(ChatSession.created_at.desc()))
             return s.exec(stmt).first()
 

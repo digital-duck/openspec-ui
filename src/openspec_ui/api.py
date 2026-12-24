@@ -43,11 +43,26 @@ class ActionIn(BaseModel):
 class BatchIn(BaseModel):
     repo: str
     changes: list[str]
+    change: Optional[str] = None  # the selected one: its conversation says whether Accept All is on
 
 
 class AcceptAllIn(BaseModel):
     repo: str
     on: bool
+    change: Optional[str] = None
+
+
+class ConversationIn(BaseModel):
+    """A repo's conversation, or that of a change where changes have their own."""
+
+    repo: str
+    change: Optional[str] = None
+
+
+class RemoveWorktreeIn(BaseModel):
+    repo: str
+    change: str
+    seen: list[str]  # the files the user was told would be lost
 
 
 class ReplyIn(BaseModel):
@@ -105,7 +120,7 @@ def _host(value: str) -> Optional[str]:
 
 
 def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> FastAPI:
-    roadmaps = chat.roadmaps if chat else RoadmapTool(settings.graph_store_binary)
+    roadmaps = chat.roadmaps if chat else RoadmapTool(settings.store_command, store_dir=settings.store_dir)
     chat = chat or ChatService(repo, settings, roadmaps)
     chatlog = ChatLog(repo, settings.workspace_id)
 
@@ -143,6 +158,11 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     def roadmap_repos(fresh: bool = False):
         return roadmaps.repos(fresh)
 
+    @app.get("/roadmap/tool")
+    def roadmap_tool():
+        """Which store command and checkout are in force (no subprocess, so pages may ask often)."""
+        return roadmaps.info()
+
     @app.get("/roadmap")
     def roadmap(repo: str):
         return roadmaps.read(repo)
@@ -166,7 +186,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
 
     @app.post("/chat/accept-all")
     async def chat_accept_all(body: AcceptAllIn):
-        return await chat.accept_all(body.repo, body.on)
+        return await chat.accept_all(body.repo, body.on, body.change)
 
     @app.post("/chat/action", status_code=202)
     async def chat_action(body: ActionIn):
@@ -174,7 +194,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
 
     @app.post("/chat/batch", status_code=202)
     async def chat_batch(body: BatchIn):
-        return await chat.apply_many(body.repo, body.changes)
+        return await chat.apply_many(body.repo, body.changes, body.change)
 
     @app.post("/chat/send", status_code=202)
     async def chat_send(body: SendIn):
@@ -185,12 +205,21 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
         return chat.answer(body.repo, body.id, body.decision, body.answers)
 
     @app.post("/chat/stop")
-    async def chat_stop(body: RepoIn):
-        return await chat.stop(body.repo)
+    async def chat_stop(body: ConversationIn):
+        return await chat.stop(body.repo, body.change)
 
     @app.post("/chat/new")
-    async def chat_new(body: RepoIn):
-        return chat.new_conversation(body.repo)
+    async def chat_new(body: ConversationIn):
+        return await chat.new_conversation(body.repo, body.change)
+
+    # the worktree of an archived change
+    @app.get("/worktree/check")
+    async def worktree_check(repo: str, change: str):
+        return await chat.worktree_check(repo, change)
+
+    @app.post("/worktree/remove")
+    async def worktree_remove(body: RemoveWorktreeIn):
+        return await chat.worktree_remove(body.repo, body.change, body.seen)
 
     # decisions: kept in the repo's `openspec/decisions.yaml`
     @app.get("/decisions")
@@ -220,7 +249,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
             error = str(e)
         problem = chat._sign_in()
         return {"values": values, "error": error, "file": str(app_settings.path), "choices": app_settings.choices(),
-                "agents": agents(), "sign_in": {"ok": problem is None, "problem": problem}}
+                "agents": agents(), "store": roadmaps.info(version=True), "sign_in": {"ok": problem is None, "problem": problem}}
 
     @app.put("/settings")
     def put_settings(body: SettingsIn):

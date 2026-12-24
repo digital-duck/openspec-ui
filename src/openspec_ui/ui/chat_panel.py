@@ -11,6 +11,7 @@ from typing import Any, Optional
 import streamlit as st
 
 from openspec_ui.ui.client import ApiClient, ApiError
+from openspec_ui.ui.shared import store_name
 
 DECISIONS = {"once": "Allowed once", "session": "Allowed for this session", "deny": "Denied", "auto": "Accepted automatically"}
 OTHER = "Other (type below)"
@@ -176,12 +177,13 @@ def chat_view(client: ApiClient, repo: str, change: Optional[str]) -> dict[str, 
 def summary(view: dict[str, Any]) -> dict[str, Any]:
     return {"session": view["session"], "last_seq": view.get("last_seq", -1), "running": view["running"],
             "accept_all": view.get("accept_all"), "pending": [p["id"] for p in view["pending"]],
-            "decisions": view.get("decisions")}  # how many wait: shown in the view picker
+            "decisions": view.get("decisions"),  # how many wait: shown in the view picker
+            "others": view.get("others")}  # turns of the repo's other changes
 
 
 def changed(seen: dict[str, Any], now: dict[str, Any]) -> bool:
     """Whether the page is out of date. A running turn redraws its own transcript, so only what lies outside it counts."""
-    keys = ("session", "running", "accept_all", "decisions") if seen["running"] else tuple(seen)
+    keys = ("session", "running", "accept_all", "decisions", "others") if seen["running"] else tuple(seen)
     return any(seen.get(k) != now.get(k) for k in keys)
 
 
@@ -194,11 +196,14 @@ def transcript(client: ApiClient, repo: str, change: Optional[str]) -> None:
     seen = st.session_state.get(f"chat_seen_{repo}")
     if seen and changed(seen, summary(view)):
         st.rerun(scope="app")  # something happened elsewhere or the turn ended: draw the page again
-    st.markdown(f"**{change or 'No change selected'}** · phase: {view['phase']}")
+    branch = f" · branch `{view['branch']}`" if view.get("branch") else ""
+    st.markdown(f"**{change or 'No change selected'}** · phase: {view['phase']}{branch}")
     if "last_seq" not in view:  # the page takes new code at once; the engine only when restarted
         st.warning("The engine is older than this page. Restart `openspec-ui serve` when no turn is running.")
     if view["warning"]:
         st.warning(view["warning"])
+    for overlap in view.get("warnings") or []:
+        st.warning(overlap)
     show_queue(view.get("queue"))
     with st.container(height=420, key="chat_log", autoscroll=True):
         if not view["events"]:
@@ -219,9 +224,9 @@ ACCEPT_ALL_HELP = ("Run commands and file edits of this conversation without ask
                    "Off again after New conversation or an engine restart.")
 
 
-def set_accept_all(client: ApiClient, repo: str) -> None:
+def set_accept_all(client: ApiClient, repo: str, change: Optional[str]) -> None:
     try:
-        client.chat_accept_all(repo, st.session_state[f"chat_accept_all_{repo}"])
+        client.chat_accept_all(repo, st.session_state[f"chat_accept_all_{repo}"], change)
     except ApiError as e:
         st.session_state["chat_error"] = e.message
 
@@ -272,7 +277,7 @@ def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict
     current = "accept_all" in view  # an engine started before this setting existed does not send it
     st.session_state[f"chat_accept_all_{repo}"] = view.get("accept_all", False)
     right.toggle("Accept All", key=f"chat_accept_all_{repo}", help=ACCEPT_ALL_HELP, on_change=set_accept_all,
-                 args=(client, repo), disabled=not (current and view["path"] and not view["missing"]))
+                 args=(client, repo, change), disabled=not (current and view["path"] and not view["missing"]))
     if not current:
         st.caption("Restart `openspec-ui serve` to use Accept All.")
     elif view["accept_all"]:
@@ -282,12 +287,21 @@ def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict
     if clicked:
         try:
             if clicked == "apply" and batch:
-                client.chat_batch(repo, ticked)
+                client.chat_batch(repo, ticked, change)
             else:
                 client.chat_action(repo, clicked, change, name)
         except ApiError as e:
             st.session_state["chat_error"] = e.message
         st.rerun()
+
+
+def show_others(repo: str, others: Optional[list[dict[str, Any]]]) -> None:
+    """The repo's other changes with a turn, each a link to its conversation; those that wait for an answer say so."""
+    for other in others or []:
+        name = other["change"]
+        params = {"repo": repo, "view": "changes", "item": name} if name else {"repo": repo, "view": "milestones"}
+        label = f"**{name or 'No change selected'}** " + ("waits for your answer" if other["waiting"] else "is running")
+        st.page_link("console_page.py", label=label, query_params=params, icon="\u2753" if other["waiting"] else "\u23F3")
 
 
 def show_chat(client: ApiClient, repo: str, change: Optional[str], ticked: Optional[list[str]] = None) -> None:
@@ -301,12 +315,13 @@ def show_chat(client: ApiClient, repo: str, change: Optional[str], ticked: Optio
     st.session_state[f"chat_seen_{repo}"] = summary(view)
     if message := st.session_state.pop("chat_error", None):
         st.error(message)
+    show_others(repo, view.get("others"))
     available = bool(view["path"]) and not view["missing"]
     show_actions(client, repo, change, view, available and not running, ticked)
     st.fragment(run_every=RUNNING_POLL if running else IDLE_POLL)(transcript)(client, repo, change)
     if not available:
         st.info(f"`{repo}` is registered, but where its code is has not been recorded, so the chat is off. "
-                f"Run `graph-store register <path to the {repo} code>`.")
+                f"Run `{store_name(client)} register <path to the {repo} code>`.")
     message = st.chat_input("Message the agent", key=f"chat_input_{repo}", disabled=running or not available)
     left, right = st.columns([2, 3])
     stop = left.button("Stop", key="chat_stop", disabled=not running, width="stretch")
@@ -315,9 +330,9 @@ def show_chat(client: ApiClient, repo: str, change: Optional[str], ticked: Optio
         if message:
             client.chat_send(repo, message, change)
         if stop:
-            client.chat_stop(repo)
+            client.chat_stop(repo, change)
         if new:
-            client.chat_new(repo)
+            client.chat_new(repo, change)
     except ApiError as e:
         st.session_state["chat_error"] = e.message
     if message or stop or new:

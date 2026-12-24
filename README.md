@@ -1,8 +1,6 @@
 # openspec-ui
 
-A local web console over [OpenSpec](https://github.com/Fission-AI/OpenSpec) for working with Claude Code. **OpenSpec** is the
-layer of documents between you, the developer, and the coding agent. The console puts a repo's roadmap, specs and changes beside
-a chat with the agent, so you can read what was agreed, send the next workflow step and answer permission requests on one page.
+A local web console over [OpenSpec](https://github.com/Fission-AI/OpenSpec) for working with Claude Code. **OpenSpec** is the layer of documents between you, the developer, and the coding agent. The console puts a repo's roadmap, specs and changes beside a chat with the agent, so you can read what was agreed, send the next workflow step and answer permission requests on one page.
 
 Status: v1 proof of concept, single-user and local only.
 
@@ -14,15 +12,20 @@ Status: v1 proof of concept, single-user and local only.
 
 ## Quick start
 
-Requirements: Python 3.10+, git, and the `openspec`, `claude` and `graph-store` commands (see [OpenSpec Console](#openspec-console)).
+Requirements: Python 3.10+, git, the `openspec` and `claude` commands, and **`graph-store`
+(its `graph_store` package, required)**. The Console reads every repo's roadmap, specs and changes through the `graph-store`
+command, so it does not start without it. See [OpenSpec Console](#openspec-console).
 
 ```bash
+git clone git@github.com:digital-duck/graph-store.git ~/openspec/graph-store   # required: provides the `graph-store` command
 git clone <this-repo> openspec-ui
 cd openspec-ui
 python3 -m venv .venv
 source .venv/bin/activate
+pip install -e ~/openspec/graph-store/graph_store     # required; install it in the same environment
 pip install -e '.[dev]'     # or '.[ui]' to run the console without the tests
 pytest                      # needs '.[dev]'
+graph-store --help          # check that the required command is on the PATH
 ```
 
 ## Configuration
@@ -33,14 +36,29 @@ Set via environment variables (all optional), in the shell that runs the engine:
 |---|---|---|
 | `OPENSPEC_UI_DATABASE_URL` | `sqlite:///~/openspec/data/openspec-ui/openspec-ui.sqlite3` | Storage backend |
 | `OPENSPEC_UI_RUNNER` | `cli` | How the Console runs the agent: `cli` (`claude -p`) or `sdk` (Claude Agent SDK) |
-| `OPENSPEC_UI_GRAPH_STORE` | `graph-store` | Command that lists repos and writes roadmaps |
+| `OPENSPEC_UI_STORE_COMMAND` | `graph-store` | Command that lists repos and writes roadmaps: `graph-store`, or `openspec-store` when you switch (see [Switching](#switching-the-store-command)). The older name `OPENSPEC_UI_GRAPH_STORE` is read when this is not set |
+| `OPENSPEC_UI_STORE_DIR` | unset | The checkout of repo stores that command reads, passed to it as `--store`. Unset: the command finds its own |
 | `OPENSPEC_UI_BIND_HOST` | `127.0.0.1` | Loopback only in v1 |
 | `OPENSPEC_UI_BIND_PORT` | `8000` | API port |
 | `OPENSPEC_UI_API_URL` | from host and port | Where the page reaches the engine |
 | `OPENSPEC_UI_USER_ID`, `OPENSPEC_UI_WORKSPACE_ID` | `local`, `default` | Stored on every record |
-| `OPENSPEC_UI_WORKTREE_DIR` | `~/openspec/worktree` | Where worktrees live; `graph-store` clones repos there too |
+| `OPENSPEC_UI_WORKTREE_DIR` | `~/openspec/worktree` | Where `graph-store` clones repos registered by URL. Their changes get worktrees there, under `.changes/` |
 | `OPENSPEC_UI_MAX_TURNS` | `3` | Most agent turns running at once across all repos; a whole number from 1. A bad value stops the engine at start. The Settings page can override it (1 to 10) |
 | `OPENSPEC_UI_SETTINGS_FILE` | `~/openspec/openspec-ui.settings.yaml` | Where the Settings page keeps your choices |
+
+### Switching the store command
+
+The Console runs one external command to list repos and write roadmaps. Two variables choose it, so a switch from `graph-store` to
+`openspec-store` needs no code change:
+
+```bash
+export OPENSPEC_UI_STORE_COMMAND=openspec-store          # which command
+export OPENSPEC_UI_STORE_DIR=~/openspec/graph-store      # which checkout of repo stores it reads
+```
+
+Set `OPENSPEC_UI_STORE_DIR` when you switch. Without it a command finds the checkout holding **its own** store, and the repos
+whose stores live in another checkout are listed with no code folder, so their chat is off. The **Settings** page shows the
+command, its version and the checkout in force. Unsetting both variables goes back to `graph-store`.
 
 ### Limits on running turns
 
@@ -105,10 +123,11 @@ All persistence goes through `openspec_ui.db.repository`; models use only portab
 
 One page for a repo that uses OpenSpec: milestone progress, specs, changes and their documents, with a chat with Claude Code
 in the sidebar. It needs the `openspec` and `claude` CLIs, signed in, and a current
-[`graph-store`](https://github.com/digital-duck/graph-store), all on the machine where the engine runs:
+`graph-store` (required, see [Quick start](#quick-start)), all on the machine
+where the engine runs:
 
 ```bash
-pip install -e ~/openspec/graph-store/graph_store     # or set OPENSPEC_UI_GRAPH_STORE to the command's path
+pip install -e ~/openspec/graph-store/graph_store     # required, unless already done; or set OPENSPEC_UI_STORE_COMMAND to the command's path
 graph-store register ~/openspec/openspec-ui           # once per repo: a folder, or a git URL to clone
 cd ~/openspec/openspec-ui                             # `alembic` needs this folder
 alembic upgrade head                                  # once, and after schema updates
@@ -143,7 +162,8 @@ which) can be browsed, but its chat is off.
 
 ### The chat
 
-- The agent works **in your own checkout**, not a copy, with the repo's OpenSpec store, using your Claude Code settings,
+- The agent works **in your own checkout**, not a copy (a repo cloned from a URL is different, see
+  [Worktrees](#worktrees-for-repos-cloned-from-a-url)), with the repo's OpenSpec store, using your Claude Code settings,
   skills and `CLAUDE.md`. Type a message or a skill such as `/openspec-explore`. Git is your undo.
 - It runs on your Claude Code **subscription sign-in**; API key variables are not passed to it.
 - **Buttons** send a workflow step for you: **Explore**, **Design** (`/openspec-propose`), **Apply** and
@@ -194,6 +214,37 @@ pip install -e '.[sdk]'
 OPENSPEC_UI_RUNNER=sdk openspec-ui serve
 ```
 
+### Worktrees, for repos cloned from a URL
+
+A repo registered from **your own folder** is worked in directly: one folder, one conversation, one turn at a time. Nothing in this
+section applies to it. A repo registered **by URL** is cloned into `OPENSPEC_UI_WORKTREE_DIR`, and there several changes can be
+worked on at once. (If its OpenSpec documents are inside the code repo itself, it is treated like an own folder.)
+
+- **One worktree, branch and conversation per change.** At a change's first turn the engine makes
+  `<worktree dir>/.changes/<clone>/<change>` on the branch `openspec/<change>`, from the remote's default branch, or continues that
+  branch if it exists. With no change selected, the agent works in the clone. Stop, Accept All and New conversation are
+  about the conversation shown. If the worktree cannot be made, the turn ends with the reason and no agent starts.
+- **What you said while exploring** with no change selected is not in the change's conversation. Use **Save exploration**.
+- **Files git does not hold**, such as `.env` or `node_modules/`, are not in a new worktree. The chat names them; nothing is copied.
+  Permission rules in an ignored `.claude/settings.local.json` are among them.
+- **Blocked:** a second turn on the same change, a turn on a change that waits in a queue, and a second **Archive** in the same
+  repo, since both write the main specs. "Archive it" typed in your own words is not recognized as an Archive.
+- **Warned about, never blocked:** another open change that modifies the same spec, and another worktree that changed the same
+  files. Files are compared when a turn ends, so later edits made outside the Console are not seen until the next turn.
+- **Elsewhere in the repo:** the top of the chat links to other changes that are running or wait for your answer.
+- **Apply on several changes** runs each in its worktree and leaves the repo's other changes free. A change is skipped while one it
+  must start after has a branch that is not merged, because its code would be missing. A worktree made before that merge
+  does not get the merged code by itself; ask the agent to update the branch.
+- **Committing, pushing and pull requests** are yours to do, or to ask the agent for. The Console has no buttons for them.
+- **Remove worktree** is offered on an archived change that still has one. It needs a merged pull request on GitHub whose last
+  commit is the one the branch holds (so squash merges work), and nothing uncommitted. It lists the ignored files that will be
+  deleted and asks first. It uses the GitHub CLI, `gh`, signed in. Without it, or on another host, the page shows the git
+  commands to do it yourself.
+- **Not covered:** two engines on the same clones, work done in a terminal, and an agent that leaves its worktree. All agents run
+  under one account with its git credentials, so this alone does not make the engine safe to share with a team.
+
+After updating to this version, run `alembic upgrade head`.
+
 ### Decisions
 
 Decisions are kept in `openspec/decisions.yaml` of the repo's OpenSpec root, for you to commit. The file is the record, not the
@@ -221,6 +272,8 @@ are pending.
   changes a resolved one. It rewrites the file when it does, so YAML comments are lost. A file it cannot read is reported
   and left as it is.
 - The agent is told not to edit entries. That is an instruction, not a lock.
+- Engines that write the file at the same moment take turns, using a lock file in the checkout's `.git` folder. It is held only
+  while writing, for at most 10 seconds of waiting. Edits by hand or by an agent do not take it.
 
 ## Demo without the agent
 

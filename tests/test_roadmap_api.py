@@ -16,7 +16,7 @@ from openspec_ui.roadmap import RoadmapError, RoadmapTool
 
 
 def make_client(tmp_path, binary):
-    settings = replace(settings_for(tmp_path), graph_store_binary=binary)
+    settings = replace(settings_for(tmp_path), store_command=binary)
     db = make_engine(settings)
     SQLModel.metadata.create_all(db)
     return TestClient(create_app(SqlRepository(db), settings))
@@ -42,12 +42,12 @@ def target(base):
 # --- the command wrapper
 
 def test_binary_setting():
-    assert load_settings({}).graph_store_binary == "graph-store"
-    assert load_settings({"OPENSPEC_UI_GRAPH_STORE": "/x/graph-store"}).graph_store_binary == "/x/graph-store"
+    assert load_settings({}).store_command == "graph-store"
+    assert load_settings({"OPENSPEC_UI_GRAPH_STORE": "/x/graph-store"}).store_command == "/x/graph-store"
 
 
 def test_missing_command_is_explained(tmp_path):
-    with pytest.raises(RoadmapError, match="not found.*graph-store"):
+    with pytest.raises(RoadmapError, match="not found.*OPENSPEC_UI_STORE_COMMAND"):
         RoadmapTool(str(tmp_path / "nope")).read("demo")
 
 
@@ -191,3 +191,74 @@ def test_only_markdown_inside_openspec_is_served(client, base, path):
         'concepts:\n  - id: "change:a"\n    deps: ["doc:a/proposal"]\n    meta: {kind: change, state: active}\n')
     r = document(client, "change", "a")
     assert r.status_code == 422 and "LEAKED-CONTENT" not in r.text
+
+
+# --- which store command and checkout (OPENSPEC_UI_STORE_COMMAND, OPENSPEC_UI_STORE_DIR)
+
+def test_store_command_and_dir_settings():
+    plain = load_settings({})
+    assert plain.store_command == "graph-store" and plain.store_dir is None  # nothing set: behaves as before
+    s = load_settings({"OPENSPEC_UI_STORE_COMMAND": "openspec-store", "OPENSPEC_UI_STORE_DIR": "~/openspec/graph-store"})
+    assert s.store_command == "openspec-store"
+    assert str(s.store_dir).endswith("openspec/graph-store") and not str(s.store_dir).startswith("~")
+
+
+def test_old_variable_is_a_fallback_and_the_new_one_wins():
+    assert load_settings({"OPENSPEC_UI_GRAPH_STORE": "old-cmd"}).store_command == "old-cmd"
+    both = {"OPENSPEC_UI_GRAPH_STORE": "old-cmd", "OPENSPEC_UI_STORE_COMMAND": "new-cmd"}
+    assert load_settings(both).store_command == "new-cmd"
+    assert load_settings({"OPENSPEC_UI_STORE_COMMAND": "  ", "OPENSPEC_UI_GRAPH_STORE": "old-cmd"}).store_command == "old-cmd"
+    assert load_settings({"OPENSPEC_UI_STORE_DIR": " "}).store_dir is None  # blank is unset
+
+
+def test_store_dir_is_passed_to_locations_only_when_set(base, tmp_path):
+    binary = stub.graph_store(base)
+    RoadmapTool(binary).stores()
+    assert (base / "locations.args").read_text() == "--json"
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    RoadmapTool(binary, store_dir=checkout).stores()
+    assert (base / "locations.args").read_text() == f"--json --store {checkout}"
+
+
+def test_store_dir_that_is_not_a_folder_names_the_setting(base, tmp_path):
+    tool = RoadmapTool(stub.graph_store(base), store_dir=tmp_path / "nope")
+    with pytest.raises(RoadmapError, match="OPENSPEC_UI_STORE_DIR.*not a folder"):
+        tool.stores()
+
+
+def test_the_name_in_messages_is_the_command_not_its_path(base):
+    tool = RoadmapTool(stub.graph_store(base))  # a path ending in `graph-store`
+    assert tool.name == "graph-store"
+    with pytest.raises(RoadmapError, match="register it with `graph-store register <folder>`"):
+        tool.store("nope")
+    renamed = base / "openspec-store"
+    renamed.write_text(open(stub.graph_store(base)).read())
+    renamed.chmod(0o755)
+    other = RoadmapTool(str(renamed))
+    assert other.name == "openspec-store"
+    with pytest.raises(RoadmapError, match="register it with `openspec-store register <folder>`"):
+        other.store("nope")
+
+
+def test_missing_command_names_both_settings_for_the_command(tmp_path):
+    with pytest.raises(RoadmapError, match="OPENSPEC_UI_STORE_COMMAND"):
+        RoadmapTool(str(tmp_path / "absent")).stores()
+
+
+def test_api_reports_the_tool_and_checkout(client, base):
+    assert client.get("/roadmap/tool").json() == {"command": stub.graph_store(base), "name": "graph-store", "store_dir": None, "version": None}
+    store = client.get("/settings").json()["store"]
+    assert store["name"] == "graph-store" and store["version"] == "graph-store-stub 9.9" and store["store_dir"] is None
+
+
+def test_api_passes_the_configured_checkout(tmp_path, base):
+    checkout = tmp_path / "co"
+    checkout.mkdir()
+    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(base), store_dir=checkout)
+    db = make_engine(settings)
+    SQLModel.metadata.create_all(db)
+    api = TestClient(create_app(SqlRepository(db), settings))
+    assert [r["value"] for r in api.get("/roadmap/repos").json()] == ["demo", "nocode"]
+    assert (base / "locations.args").read_text() == f"--json --store {checkout}"
+    assert api.get("/roadmap/tool").json()["store_dir"] == str(checkout)

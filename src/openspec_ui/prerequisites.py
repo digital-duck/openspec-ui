@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
 from zinet.openspec.reader import parse_tasks
 
@@ -69,13 +69,14 @@ def _not_done(root: Path, name: str) -> Optional[str]:
     return f"`{name}` is not done ({done} of {len(tasks)} tasks)" if tasks else f"`{name}` is not done (it has no tasks)"
 
 
-def blocked(root: Path, change: str, queued: list[str]) -> Optional[str]:
+def blocked(root: Path, change: str, queued: list[str],
+            unmerged: Callable[[str], Optional[str]] = lambda _: None) -> Optional[str]:
     """Why `change` cannot start now, naming each prerequisite that is not done; None when it can. `queued`: the changes of
-    the same queue, among which a circle is pointed out."""
+    the same queue, among which a circle is pointed out. `unmerged` says why a finished one's code is not there yet, if so."""
     needs = {n: prerequisites(root, n) for n in {change, *queued}}
     reasons = []
     for name in needs[change]:
-        if why := _not_done(root, name):
+        if why := _not_done(root, name) or unmerged(name):
             circle = name == change or _waits_for(name, change, needs)
             reasons.append(why + (", and it waits for this change" if circle else ""))
     return "; ".join(reasons) or None

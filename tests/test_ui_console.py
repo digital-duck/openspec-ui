@@ -30,7 +30,7 @@ def base(tmp_path):
 
 @pytest.fixture
 def client(tmp_path, base):
-    settings = replace(settings_for(tmp_path), graph_store_binary=stub.graph_store(base))
+    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(base))
     db = make_engine(settings)
     SQLModel.metadata.create_all(db)
     with TestClient(create_app(SqlRepository(db), settings)) as http:
