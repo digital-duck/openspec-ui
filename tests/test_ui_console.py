@@ -728,3 +728,78 @@ def test_a_client_kept_from_before_an_edit_is_replaced(monkeypatch):
     got = shared.get_client()
     assert type(got) is ApiClient and got.base_url == "http://engine.test" and got._http is Old._http
     assert shared.get_client() is got
+
+
+# --- a store, then a repo (select-store-then-repo)
+
+@pytest.fixture
+def two(tmp_path, base):
+    """`demo` held by checkout `stores` and `zinet` by `co2`; the engine reads both."""
+    (base / "co2").mkdir()
+    (base / "co2.on").write_text("1")
+    stub.make_store(base, "zinet")
+    (base / "zcode").mkdir()
+    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(base), store_dirs=(base, base / "co2"))
+    db = make_engine(settings)
+    SQLModel.metadata.create_all(db)
+    with TestClient(create_app(SqlRepository(db), settings)) as http:
+        yield ApiClient("http://engine.test", http=http)
+
+
+def store_page(client, **query) -> AppTest:
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.session_state["_client"] = client
+    for k, v in query.items():
+        at.query_params[k] = v
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+def test_two_stores_offer_a_store_then_only_its_repos(two, base):
+    at = store_page(two)
+    store = at.selectbox(key="roadmap_store")
+    assert store.options == ["stores", "co2"]  # the folder names
+    assert at.selectbox(key="roadmap_repo").options == ["demo"]
+    store.set_value(str(base / "co2")).run()
+    assert at.selectbox(key="roadmap_repo").value == "zinet"  # a new store selects its first repo
+    assert at.selectbox(key="roadmap_repo").options == ["zinet"]
+    refresh(at)  # the address names the store once there is something to show
+    assert at.query_params["store"] == "co2" and at.query_params["repo"] == "zinet"
+
+
+def test_one_store_shows_no_store_dropdown(client):
+    at = page(client)
+    assert "roadmap_store" not in [s.key for s in at.selectbox]
+    assert "store" not in at.query_params
+
+
+def test_a_link_from_before_stores_finds_the_repos_own_store(two, base):
+    at = store_page(two, repo="zinet", view="milestones")
+    assert at.selectbox(key="roadmap_store").value == str(base / "co2")
+    assert at.selectbox(key="roadmap_repo").value == "zinet"
+
+
+def test_a_link_naming_the_wrong_store_shows_the_repo_in_its_own(two, base):
+    at = store_page(two, store="stores", repo="zinet", view="milestones")
+    assert at.selectbox(key="roadmap_repo").value == "zinet" and at.selectbox(key="roadmap_store").value == str(base / "co2")
+    assert "does not hold `zinet`" in all_text(at)
+
+
+def test_a_link_with_all_four_parts_opens_that_entry(two, base):
+    at = store_page(two, store="co2", repo="zinet", view="changes", item="add-x")
+    refresh(at)
+    assert at.selectbox(key="roadmap_store").value == str(base / "co2")
+    assert at.query_params["store"] == "co2" and at.query_params["item"] == "add-x"
+
+
+def test_page_texts_name_the_configured_store_tool(tmp_path, base):
+    renamed = base / "openspec-store"
+    renamed.write_text(open(stub.graph_store(base)).read())
+    renamed.chmod(0o755)
+    settings = replace(settings_for(tmp_path), store_command=str(renamed))
+    db = make_engine(settings)
+    SQLModel.metadata.create_all(db)
+    with TestClient(create_app(SqlRepository(db), settings)) as http:
+        at = store_page(ApiClient("http://engine.test", http=http), repo="ghost")
+    assert "`openspec-store register <folder>`" in all_text(at)

@@ -1,4 +1,4 @@
-"""Console entry point: `openspec-ui ui` (or `streamlit run` on this file). Three pages: the Console, the Chat Log and Settings."""
+"""Console entry point: `openspec-console ui` (or `streamlit run` on this file). Three pages: the Console, the Chat Log and Settings."""
 
 from pathlib import Path
 

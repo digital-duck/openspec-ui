@@ -120,7 +120,7 @@ def _host(value: str) -> Optional[str]:
 
 
 def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> FastAPI:
-    roadmaps = chat.roadmaps if chat else RoadmapTool(settings.store_command, store_dir=settings.store_dir)
+    roadmaps = chat.roadmaps if chat else RoadmapTool(settings.store_command, store_dir=settings.store_dirs, default=settings.store_command_is_default)
     chat = chat or ChatService(repo, settings, roadmaps)
     chatlog = ChatLog(repo, settings.workspace_id)
 
@@ -260,8 +260,9 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     # the Chat Log: reading only
     @app.get("/log/sessions")
     def log_sessions(repo: Optional[str] = None, change: Optional[str] = None, since: Optional[str] = None,
-                     q: Optional[str] = None):
-        return chatlog.sessions(repo, change, since, q)
+                     q: Optional[str] = None, store: Optional[str] = None):
+        only = {r["value"] for r in roadmaps.repos() if r["checkout"] == store} if store else None
+        return chatlog.sessions(repo, change, since, q, only)
 
     @app.get("/log/sessions/{session_id}")
     def log_session(session_id: str):

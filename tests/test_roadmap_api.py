@@ -1,6 +1,9 @@
 """Roadmap routes: the engine runs `graph-store` (stubbed) and returns zinet's view of the file."""
 from dataclasses import replace
 from datetime import date
+from pathlib import Path
+
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -42,7 +45,7 @@ def target(base):
 # --- the command wrapper
 
 def test_binary_setting():
-    assert load_settings({}).store_command == "graph-store"
+    assert load_settings({"PATH": ""}).store_command in ("openspec-store", str(Path(sys.executable).parent / "openspec-store"))
     assert load_settings({"OPENSPEC_UI_GRAPH_STORE": "/x/graph-store"}).store_command == "/x/graph-store"
 
 
@@ -197,10 +200,10 @@ def test_only_markdown_inside_openspec_is_served(client, base, path):
 
 def test_store_command_and_dir_settings():
     plain = load_settings({})
-    assert plain.store_command == "graph-store" and plain.store_dir is None  # nothing set: behaves as before
+    assert plain.store_command.endswith("openspec-store") and plain.store_dirs == ()  # nothing set: behaves as before
     s = load_settings({"OPENSPEC_UI_STORE_COMMAND": "openspec-store", "OPENSPEC_UI_STORE_DIR": "~/openspec/graph-store"})
     assert s.store_command == "openspec-store"
-    assert str(s.store_dir).endswith("openspec/graph-store") and not str(s.store_dir).startswith("~")
+    assert len(s.store_dirs) == 1 and str(s.store_dirs[0]).endswith("openspec/graph-store") and not str(s.store_dirs[0]).startswith("~")
 
 
 def test_old_variable_is_a_fallback_and_the_new_one_wins():
@@ -208,7 +211,7 @@ def test_old_variable_is_a_fallback_and_the_new_one_wins():
     both = {"OPENSPEC_UI_GRAPH_STORE": "old-cmd", "OPENSPEC_UI_STORE_COMMAND": "new-cmd"}
     assert load_settings(both).store_command == "new-cmd"
     assert load_settings({"OPENSPEC_UI_STORE_COMMAND": "  ", "OPENSPEC_UI_GRAPH_STORE": "old-cmd"}).store_command == "old-cmd"
-    assert load_settings({"OPENSPEC_UI_STORE_DIR": " "}).store_dir is None  # blank is unset
+    assert load_settings({"OPENSPEC_UI_STORE_DIR": " "}).store_dirs == ()  # blank is unset
 
 
 def test_store_dir_is_passed_to_locations_only_when_set(base, tmp_path):
@@ -247,18 +250,147 @@ def test_missing_command_names_both_settings_for_the_command(tmp_path):
 
 
 def test_api_reports_the_tool_and_checkout(client, base):
-    assert client.get("/roadmap/tool").json() == {"command": stub.graph_store(base), "name": "graph-store", "store_dir": None, "version": None}
+    assert client.get("/roadmap/tool").json() == {"command": stub.graph_store(base), "name": "graph-store", "store_dirs": [], "version": None}
     store = client.get("/settings").json()["store"]
-    assert store["name"] == "graph-store" and store["version"] == "graph-store-stub 9.9" and store["store_dir"] is None
+    assert store["name"] == "graph-store" and store["version"] == "graph-store-stub 9.9" and store["store_dirs"] == []
 
 
 def test_api_passes_the_configured_checkout(tmp_path, base):
     checkout = tmp_path / "co"
     checkout.mkdir()
-    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(base), store_dir=checkout)
+    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(base), store_dirs=(checkout,))
     db = make_engine(settings)
     SQLModel.metadata.create_all(db)
     api = TestClient(create_app(SqlRepository(db), settings))
     assert [r["value"] for r in api.get("/roadmap/repos").json()] == ["demo", "nocode"]
     assert (base / "locations.args").read_text() == f"--json --store {checkout}"
-    assert api.get("/roadmap/tool").json()["store_dir"] == str(checkout)
+    assert api.get("/roadmap/tool").json()["store_dirs"] == [str(checkout)]
+
+
+# --- several checkouts (read-several-checkouts)
+
+def test_store_dir_list_is_split_on_the_path_separator_and_deduplicated(tmp_path):
+    import os
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    sep = os.pathsep
+    assert load_settings({"OPENSPEC_UI_STORE_DIR": f"{a}{sep}{b}"}).store_dirs == (a, b)
+    assert load_settings({"OPENSPEC_UI_STORE_DIR": f"{a}{sep}{b}{sep}"}).store_dirs == (a, b)  # trailing separator
+    assert load_settings({"OPENSPEC_UI_STORE_DIR": f"{a}{sep}{a}/../a"}).store_dirs == (a,)  # same folder, another spelling
+
+
+def _two_answers(code_in_a=None, code_in_b=None):
+    """`locations` answers of checkouts a and b: `zinet` held by b, `ui` held by a."""
+    def entry(i, held, code):
+        return {"id": i, "store": f"/co/{held}/{i}", "path": code, "missing": False, "url": None}
+    def answer(code_zinet, code_ui):
+        return [entry("ui", "a", code_ui), entry("zinet", "b", code_zinet)]
+    return [(Path("/co/a"), answer(code_in_a and "/code/zinet", "/code/ui")), (Path("/co/b"), answer(code_in_b and "/code/zinet", None))]
+
+
+def test_each_repo_takes_the_record_of_the_checkout_that_holds_it():
+    merged = {r["id"]: r for r in RoadmapTool._merged(_two_answers(code_in_b=True))}
+    assert merged["zinet"]["path"] == "/code/zinet" and merged["ui"]["path"] == "/code/ui"
+    assert merged["zinet"]["checkout"] == "/co/b" and merged["zinet"]["checkout_name"] == "b"
+    assert merged["ui"]["checkout_name"] == "a"
+    assert len(merged) == 2
+
+
+def test_the_first_checkout_with_a_record_is_the_fallback():
+    merged = {r["id"]: r for r in RoadmapTool._merged(_two_answers(code_in_a=True))}  # held by b, recorded only in a
+    assert merged["zinet"]["path"] == "/code/zinet"
+
+
+def test_nobody_records_the_code_folder():
+    merged = {r["id"]: r for r in RoadmapTool._merged(_two_answers())}
+    assert merged["zinet"]["path"] is None
+
+
+def test_a_store_held_outside_the_configured_checkouts_is_still_listed():
+    merged = RoadmapTool._merged([(Path("/co/a"), [{"id": "x", "store": "/elsewhere/x", "path": "/c/x", "missing": False, "url": None}])])
+    assert merged[0]["checkout"] == "/elsewhere" and merged[0]["path"] == "/c/x"
+
+
+def test_the_command_runs_once_per_checkout_in_order(base, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    binary = stub.graph_store(base)
+    tool = RoadmapTool(binary, store_dir=[a, b, a])
+    repos = tool.repos()
+    assert [r["value"] for r in repos] == ["demo", "nocode"]  # each repo once
+    assert all(r["checkout"] == str(base) and r["checkout_name"] == base.name for r in repos)
+    assert (base / "locations.args").read_text() == f"--json --store {b}"  # the last call made
+    assert tool.info()["store_dirs"] == [str(a), str(b)]
+
+
+def test_any_entry_that_is_not_a_folder_is_refused_naming_it(base, tmp_path):
+    a = tmp_path / "a"
+    a.mkdir()
+    tool = RoadmapTool(stub.graph_store(base), store_dir=[a, tmp_path / "nope"])
+    with pytest.raises(RoadmapError, match=r"OPENSPEC_UI_STORE_DIR.*nope.*not a folder"):
+        tool.stores()
+
+
+def test_the_readme_example_names_two_checkouts():
+    import re
+    from pathlib import Path as P
+    readme = (P(__file__).parent.parent / "docs" / "DEV" / "console-design.md").read_text()  # where the example lives
+    line = re.search(r"export OPENSPEC_UI_STORE_DIR=(\S+:\S+)", readme).group(1)
+    assert len(load_settings({"OPENSPEC_UI_STORE_DIR": line}).store_dirs) == 2
+
+
+# --- the default command is openspec-store, found where the Console was installed (default-to-openspec-store)
+
+def _tool(folder: Path) -> Path:
+    folder.mkdir(exist_ok=True)
+    path = folder / "openspec-store"
+    path.write_text("#!/bin/sh\n")
+    path.chmod(0o755)
+    return path
+
+
+@pytest.fixture
+def beside(tmp_path, monkeypatch):
+    """The folder `find_default_command` looks in after PATH, made empty."""
+    import openspec_ui.config as config
+    folder = tmp_path / "pybin"
+    folder.mkdir()
+    monkeypatch.setattr(config, "BESIDE_INTERPRETER", folder)
+    return folder
+
+
+def test_default_command_on_the_path(tmp_path, beside):
+    on_path = _tool(tmp_path / "bin")
+    s = load_settings({"PATH": str(on_path.parent)})
+    assert s.store_command == str(on_path) and s.store_command_is_default
+
+
+def test_default_command_beside_the_interpreter_when_not_on_the_path(tmp_path, beside):
+    here = _tool(beside)
+    assert load_settings({"PATH": ""}).store_command == str(here)
+
+
+def test_default_command_nowhere_is_the_bare_name(beside):
+    assert load_settings({"PATH": ""}).store_command == "openspec-store"
+
+
+def test_a_configured_command_is_used_as_written_with_no_search(tmp_path, beside):
+    _tool(beside)
+    s = load_settings({"PATH": "", "OPENSPEC_UI_STORE_COMMAND": "graph-store"})
+    assert s.store_command == "graph-store" and not s.store_command_is_default
+    assert load_settings({"OPENSPEC_UI_STORE_COMMAND": "/x/y"}).store_command == "/x/y"
+
+
+def test_missing_default_command_says_it_is_a_dependency(tmp_path):
+    with pytest.raises(RoadmapError, match="dependency of the Console.*pip install"):
+        RoadmapTool(str(tmp_path / "absent"), default=True).stores()
+    with pytest.raises(RoadmapError, match="OPENSPEC_UI_STORE_COMMAND") as e:
+        RoadmapTool(str(tmp_path / "absent")).stores()
+    assert "dependency" not in str(e.value)
+
+
+def test_the_package_declares_openspec_store_as_a_dependency():
+    import re
+    text = (Path(__file__).parent.parent / "pyproject.toml").read_text()
+    deps = re.search(r"dependencies = \[(.*?)\n\]", text, re.S).group(1)
+    assert '"openspec-store' in deps

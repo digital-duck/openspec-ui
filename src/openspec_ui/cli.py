@@ -1,4 +1,4 @@
-"""`openspec-ui` command line: start the engine and the Console."""
+"""`openspec-console` command line: start the engine and the Console."""
 
 from __future__ import annotations
 
@@ -8,10 +8,11 @@ from typing import Optional, Sequence
 
 
 def _parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="openspec-ui", description="A console beside your OpenSpec documents, for work with Claude Code")
+    p = argparse.ArgumentParser(prog="openspec-console", description="A console beside your OpenSpec documents, for work with Claude Code")
     sub = p.add_subparsers(dest="cmd", required=True)
     sv = sub.add_parser("serve", help="start the HTTP API on the configured loopback address")
     sv.add_argument("--demo", action="store_true", help="use a scripted demo agent instead of Claude Code (no API calls)")
+    sub.add_parser("migrate", help="create or update the database schema at OPENSPEC_UI_DATABASE_URL")
     u = sub.add_parser("ui", help="start the Streamlit pages (engine must be running)")
     u.add_argument("--port", type=int, default=8501)
     return p
@@ -34,6 +35,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     from .config import load_settings
 
     settings = load_settings()
+    if args.cmd == "migrate":
+        from .db.migrate import upgrade
+
+        print(upgrade(settings))
+        return 0
     if args.cmd == "ui":
         import subprocess
 
@@ -46,6 +52,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     from .db.repository import SqlRepository
     from .db.session import make_engine
 
+    from .db.migrate import SchemaError, ensure_current
+
+    try:
+        ensure_current(settings)  # a schema change is the developer's decision: stop, do not migrate
+    except SchemaError as e:
+        print(f"openspec-console: {e}", file=sys.stderr)
+        return 1
     repo = SqlRepository(make_engine(settings))
     chat = None
     if args.demo:

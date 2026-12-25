@@ -19,7 +19,7 @@ class ApiClient:
         try:
             resp = self._http.request(method, path, **kw)
         except httpx.TransportError:
-            raise ApiError(f"Engine unreachable at {self.base_url}. Is `openspec-ui serve` running?") from None
+            raise ApiError(f"Engine unreachable at {self.base_url}. Is `openspec-console serve` running?") from None
         if resp.status_code >= 400:
             try:
                 detail = resp.json().get("detail", resp.text)
@@ -108,8 +108,9 @@ class ApiClient:
 
     # the Chat Log
     def log_sessions(self, repo: Optional[str] = None, change: Optional[str] = None,
-                     since: Optional[str] = None, q: Optional[str] = None) -> dict:
-        wanted = {"repo": repo, "change": change, "since": since, "q": q}
+                     since: Optional[str] = None, q: Optional[str] = None,
+                     store: Optional[str] = None) -> dict:
+        wanted = {"repo": repo, "change": change, "since": since, "q": q, "store": store}
         return self._call("GET", "/log/sessions", params={k: v for k, v in wanted.items() if v})
 
     def log_session(self, session_id: str) -> dict:

@@ -46,7 +46,7 @@ def form(client: ApiClient, data: dict[str, Any]) -> None:
                  "requests reaching you can be picked.")
     with st.form("settings_form", border=True):
         runner = picker("Runner", "settings_runner", runner_ids, chosen["runner"], labels.get,
-                        "claude -p, or the Claude Agent SDK (needs `pip install 'openspec-ui[sdk]'`).")
+                        "claude -p, or the Claude Agent SDK (needs `pip install 'openspec-console[sdk]'`).")
         model = picker("Model", "settings_model", choices["model"], chosen["model"],
                        help="Claude Code's names. Add others under `models:` in the settings file.")
         effort = picker("Effort", "settings_effort", choices["effort"], chosen["effort"])
@@ -73,7 +73,7 @@ def agents_table(agents: list[dict[str, Any]]) -> None:
 def store_table(store: dict[str, Any]) -> None:
     st.subheader("Repo store")
     st.dataframe([{"Command": store["command"], "Version": store["version"] or "-",
-                   "Checkout": store["store_dir"] or "the command's own"}], hide_index=True, alt="The repo store command in force")
+                   "Checkout": ", ".join(store["store_dirs"]) or "the command's own"}], hide_index=True, alt="The repo store command in force")
     st.caption("Set `OPENSPEC_UI_STORE_COMMAND` and `OPENSPEC_UI_STORE_DIR` in the shell that runs the engine, then restart it. "
                "The older `OPENSPEC_UI_GRAPH_STORE` still works for the command.")
 

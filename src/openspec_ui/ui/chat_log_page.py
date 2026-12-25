@@ -13,7 +13,7 @@ import streamlit as st
 
 from openspec_ui.ui.chat_panel import DECISIONS, what
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import LINK_STYLE, get_client, selected
+from openspec_ui.ui.shared import LINK_STYLE, get_client, selected, store_groups
 
 ALL = "All"
 STATUS = {"done": "Done", "stopped": "Stopped", "error": "Failed"}
@@ -39,17 +39,33 @@ def tokens(usage: Optional[dict[str, Any]]) -> str:
     return ", ".join(f"{usage[key]} {label}" for key, label in names if usage and usage.get(key) is not None)
 
 
+def stores_offered(client: ApiClient) -> dict[str, str]:
+    """{checkout path: name} when repos are held by several stores; none when there is one (or the engine cannot list them)."""
+    try:
+        found = store_groups(client.roadmap_repos())
+    except ApiError:
+        return {}
+    return found if len(found) > 1 else {}
+
+
 def filters(client: ApiClient) -> dict[str, Any]:
-    options = client.log_sessions()  # unfiltered: the repos and changes to choose from
+    stores = stores_offered(client)
+    store = None
+    if stores:
+        picked = st.selectbox("Store", [ALL, *stores], format_func=lambda v: v if v == ALL else stores[v], key="log_store")
+        store = None if picked == ALL else picked
+    options = client.log_sessions(store=store)  # the repos and changes to choose from, of the picked store
+    if st.session_state.get("log_repo") not in (None, ALL, *options["repos"]):
+        del st.session_state["log_repo"]  # it belongs to another store
     repo = st.selectbox("Repo", [ALL, *options["repos"]], key="log_repo")
-    changes = client.log_sessions(None if repo == ALL else repo)["changes"]  # only those of the picked repo
+    changes = client.log_sessions(None if repo == ALL else repo, store=store)["changes"]  # only those of the picked repo
     if st.session_state.get("log_change") not in (None, ALL, *changes):
         del st.session_state["log_change"]  # it belongs to another repo
     change = st.selectbox("Change", [ALL, *changes], key="log_change")
     since = st.date_input("Active since", value=None, key="log_since")
     q = st.text_input("Search", key="log_q", placeholder="a message, a command, a file path...")
-    return {"repo": None if repo == ALL else repo, "change": None if change == ALL else change,
-            "since": since.isoformat() if since else None, "q": q.strip() or None, "total": options["total"]}
+    return {"repo": None if repo == ALL else repo, "change": None if change == ALL else change, "store": store,
+            "since": since.isoformat() if since else None, "q": q.strip() or None, "total": client.log_sessions()["total"]}
 
 
 def show_list(client: ApiClient, found: dict[str, Any], picked: Optional[str]) -> None:
@@ -144,7 +160,7 @@ def render() -> None:
     try:
         with st.sidebar:
             chosen = filters(client)
-        found = client.log_sessions(chosen["repo"], chosen["change"], chosen["since"], chosen["q"])
+        found = client.log_sessions(chosen["repo"], chosen["change"], chosen["since"], chosen["q"], chosen["store"])
     except ApiError as e:
         st.error(e.message, title="Cannot read the log")
         return

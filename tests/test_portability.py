@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCAN = list((ROOT / "src" / "openspec_ui").rglob("*.py")) + list((ROOT / "migrations").rglob("*.py"))
+SCAN = list((ROOT / "src" / "openspec_ui").rglob("*.py"))
 
 FORBIDDEN = [r"\bPRAGMA\b", r"\bAUTOINCREMENT\b", r"(?<!\.)\bsqlite3\b", r"sqlite_master", r"sqlalchemy\.dialects", r"\.text\("]
 
@@ -26,5 +26,5 @@ def test_database_url_literal_only_in_config():
 
 def test_engine_created_from_settings_only():
     creators = [f.name for f in SCAN if "create_engine(" in f.read_text()]
-    # session.py (settings.database_url) and migrations/env.py (config-derived URL)
-    assert sorted(creators) == ["env.py", "session.py"], creators
+    # session.py (settings.database_url), migrate.py (the schema check, same URL) and migrations/env.py (config-derived URL)
+    assert sorted(creators) == ["env.py", "migrate.py", "session.py"], creators

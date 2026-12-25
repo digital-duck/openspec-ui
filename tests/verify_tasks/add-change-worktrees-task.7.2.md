@@ -72,7 +72,7 @@ gh --version
 
 ## 3. Restart, and the other runner
 
-8. Stop and start `openspec-ui serve`. In `add-one` ask "Which file did you add?"
+8. Stop and start `openspec-console serve`. In `add-one` ask "Which file did you add?"
    - [ ] It knows, so the conversation went on.
 9. On the Settings page choose the **Agent SDK** (`pip install -e '.[sdk]'` first). Ask the same in `add-two`.
    - [ ] It knows, and it works in the same folder.

@@ -1,4 +1,4 @@
-"""Roadmaps of OpenSpec repos, through the store command (`graph-store` or `openspec-store`) and its `roadmap` subcommand.
+"""Roadmaps of OpenSpec repos, through the store command (`openspec-store`, or `graph-store` while it is installed) and its `roadmap` subcommand.
 
 The command owns repo resolution, generation, snapshots and every rule about them; zinet loads the file it writes. Nothing
 about a roadmap is stored in the database: `milestones.yaml`, `roadmap.graph.yaml` and snapshots are files in the repo's
@@ -14,7 +14,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from zinet import load_graph
 from zinet.openspec.roadmap import load_roadmap
@@ -46,9 +46,17 @@ def _markdown(base: Path, relative: str) -> str | None:
 
 
 class RoadmapTool:
-    def __init__(self, binary: str = "graph-store", timeout: float = 60.0, store_dir: Path | str | None = None) -> None:
-        self.binary, self.timeout = binary, timeout
-        self.store_dir = Path(store_dir).expanduser() if store_dir else None
+    def __init__(self, binary: str = "openspec-store", timeout: float = 60.0,
+                 store_dir: Path | str | Sequence[Path | str] | None = None, default: bool = False) -> None:
+        """`store_dir`: one checkout or several; each is read and the answers are merged by repo id."""
+        self.binary, self.timeout, self.default = binary, timeout, default  # `default`: no command was configured
+        many = [store_dir] if isinstance(store_dir, (str, Path)) else list(store_dir or [])
+        found: dict[Path, Path] = {}
+        for each in many:
+            if str(each).strip():
+                path = Path(each).expanduser()
+                found.setdefault(path.resolve(), path)
+        self.store_dirs: list[Path] = list(found.values())
         self._stores: tuple[float, list[dict[str, Any]]] | None = None
         self._writing: dict[str, threading.Lock] = defaultdict(threading.Lock)  # per repo: two turns can end together
 
@@ -59,7 +67,7 @@ class RoadmapTool:
 
     def info(self, version: bool = False) -> dict[str, Any]:
         """Which command and checkout are in force. The version costs a subprocess, so it is asked for only on request."""
-        found: dict[str, Any] = {"command": self.binary, "name": self.name, "store_dir": str(self.store_dir) if self.store_dir else None,
+        found: dict[str, Any] = {"command": self.binary, "name": self.name, "store_dirs": [str(d) for d in self.store_dirs],
                                  "version": None}
         if version:
             try:
@@ -74,6 +82,9 @@ class RoadmapTool:
         try:
             done = subprocess.run(argv, capture_output=True, text=True, timeout=self.timeout)
         except FileNotFoundError:
+            if self.default:
+                raise RoadmapError(f"`{self.name}` not found: it is a dependency of the Console. Reinstall with "
+                                   f"`pip install -e .` in the openspec-ui folder, or name another command in OPENSPEC_UI_STORE_COMMAND") from None
             raise RoadmapError(f"`{argv[0]}` not found: {REQUIRES.format(name=self.name)}") from None
         except subprocess.TimeoutExpired:
             raise RoadmapError(f"`{argv[0]}` did not finish within {self.timeout:g} seconds") from None
@@ -86,20 +97,44 @@ class RoadmapTool:
             raise RoadmapError(message)
         return done.stdout
 
+    def _locations(self, folder: Path | None) -> list[dict[str, Any]]:
+        """One call of `locations --json`, for one checkout or (None) the command's own."""
+        argv = [self.binary, "locations", "--json"] + (["--store", str(folder)] if folder else [])
+        try:
+            return [{"id": s["id"], "store": s["store"], "path": s["path"], "missing": s["missing"], "url": s["url"]}
+                    for s in json.loads(self._exec(argv))["stores"]]
+        except (ValueError, KeyError, TypeError) as e:
+            raise RoadmapError(f"unexpected `{self.name} locations` output: {e}") from None
+
+    @staticmethod
+    def _merged(answers: list[tuple[Path | None, list[dict[str, Any]]]]) -> list[dict[str, Any]]:
+        """One entry per repo id, from the answers given per checkout, in order. Its code folder is the record of the
+        checkout that holds its store folder, else the first checkout that records one."""
+        order: list[str] = []
+        records: dict[str, list[tuple[Path | None, dict[str, Any]]]] = {}
+        for folder, answer in answers:
+            for entry in answer:
+                if entry["id"] not in records:
+                    order.append(entry["id"])
+                records.setdefault(entry["id"], []).append((folder, entry))
+        merged = []
+        for repo in order:
+            first = records[repo][0][1]
+            holder = Path(first["store"]).parent
+            held = [e for f, e in records[repo] if e["path"] and f is not None and f.resolve() == holder.resolve()]
+            chosen = held[0] if held else next((e for _, e in records[repo] if e["path"]), first)
+            merged.append({**first, "path": chosen["path"], "missing": chosen["missing"], "url": chosen["url"] or first["url"],
+                           "checkout": str(holder), "checkout_name": holder.name})
+        return merged
+
     def stores(self, fresh: bool = False) -> list[dict[str, Any]]:
         """The registered stores with where their code is: [{id, store, path, missing, url}]."""
         if not fresh and self._stores and time.monotonic() - self._stores[0] < CACHE_SECONDS:
             return self._stores[1]
-        argv = [self.binary, "locations", "--json"]
-        if self.store_dir:
-            if not self.store_dir.is_dir():
-                raise RoadmapError(f"OPENSPEC_UI_STORE_DIR is {str(self.store_dir)!r}, which is not a folder")
-            argv += ["--store", str(self.store_dir)]
-        try:
-            found = [{"id": s["id"], "store": s["store"], "path": s["path"], "missing": s["missing"], "url": s["url"]}
-                     for s in json.loads(self._exec(argv))["stores"]]
-        except (ValueError, KeyError, TypeError) as e:
-            raise RoadmapError(f"unexpected `{self.name} locations` output: {e}") from None
+        for folder in self.store_dirs:
+            if not folder.is_dir():
+                raise RoadmapError(f"OPENSPEC_UI_STORE_DIR has {str(folder)!r}, which is not a folder")
+        found = self._merged([(folder, self._locations(folder)) for folder in self.store_dirs] if self.store_dirs else [(None, self._locations(None))])
         self._stores = (time.monotonic(), found)
         return found
 
@@ -123,7 +158,8 @@ class RoadmapTool:
         target = str(Path.cwd().resolve())
         default = next((s["id"] for s in stores if s["path"] == target),
                        next((s["id"] for s in stores if s["path"] and not s["missing"]), None))
-        return [{"value": s["id"], "label": s["id"], "path": s["path"], "missing": s["missing"], "default": s["id"] == default}
+        return [{"value": s["id"], "label": s["id"], "path": s["path"], "missing": s["missing"], "default": s["id"] == default,
+                 "checkout": s["checkout"], "checkout_name": s["checkout_name"]}
                 for s in stores]
 
     def read(self, repo: str) -> dict[str, Any]:

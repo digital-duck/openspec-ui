@@ -22,6 +22,14 @@ if sys.argv[1] == "locations":  # registered: `demo` with code in <base>/code, a
     added = base / "added.txt"  # repos registered after the test began
     extra = [{"id": n, "store": str(base / n), "path": None, "missing": False, "url": None}
              for n in (added.read_text().split() if added.is_file() else [])]
+    if (base / "co2.on").is_file():  # a second checkout, <base>/co2, that holds `zinet`; each records only the code it holds
+        asked = sys.argv[sys.argv.index("--store") + 1] if "--store" in sys.argv else None
+        mine = {"demo": asked in (None, str(base)), "zinet": asked in (None, str(base / "co2"))}
+        print(json.dumps({"stores": [
+            {"id": "demo", "store": str(base / "demo"), "path": str(code) if mine["demo"] else None, "missing": False, "url": None},
+            {"id": "zinet", "store": str(base / "co2" / "zinet"), "path": str(base / "zcode") if mine["zinet"] else None,
+             "missing": False, "url": None}]}))
+        sys.exit(0)
     print(json.dumps({"stores": extra + [
         {"id": "demo", "store": str(base / "demo"), "path": str(code), "missing": not code.is_dir(), "url": None},
         {"id": "nocode", "store": str(base / "nocode"), "path": None, "missing": False, "url": None}]}))

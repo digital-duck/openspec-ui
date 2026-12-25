@@ -1,4 +1,4 @@
-"""The optional runner: the Claude Agent SDK (`pip install 'openspec-ui[sdk]'`, OPENSPEC_UI_RUNNER=sdk)."""
+"""The optional runner: the Claude Agent SDK (`pip install 'openspec-console[sdk]'`, OPENSPEC_UI_RUNNER=sdk)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import Any, Optional
 from ..runner.events import AgentEvent, EventKind
 from .base import API_KEY_VARS, Ask, RunnerUnavailable, TurnRequest, finished, refused_events, reported_model, tool_event
 
-MISSING = ("The Agent SDK is not installed. Run `pip install 'openspec-ui[sdk]'` where the engine runs, "
+MISSING = ("The Agent SDK is not installed. Run `pip install 'openspec-console[sdk]'` where the engine runs, "
            "or set OPENSPEC_UI_RUNNER=cli.")
 
 

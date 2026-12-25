@@ -3,30 +3,59 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "openspec-ui"
+name = "openspec-console"
 version = "0.1.0"
-description = "Audit and approval console over OpenSpec for Claude Code work"
+description = "A local web console over OpenSpec: roadmap, specs and changes beside a chat with Claude Code, with a recorded Chat Log"
+readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
+authors = [{ name = "Gong, Wen" }]
+keywords = ["openspec", "claude-code", "spec-driven-development", "console", "streamlit", "fastapi"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development",
+]
 dependencies = [
   "sqlmodel>=0.0.22",
   "alembic>=1.13",
   "fastapi>=0.115",
   "uvicorn>=0.30",
+  "streamlit>=1.66",
+  "httpx>=0.27",
   "zinet>=0.4.0",
+  # the command the Console runs to list repos and write roadmaps
+  "openspec-store>=0.1.0",
 ]
 
 [project.optional-dependencies]
-ui = ["streamlit>=1.66", "httpx>=0.27"]
+ui = []   # kept so `pip install 'openspec-console[ui]'` still works; the pages are now part of the package
 sdk = ["claude-agent-sdk>=0.2"]
-dev = ["pytest>=8", "httpx>=0.27", "streamlit>=1.66"]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/digital-duck/openspec-console"
+Repository = "https://github.com/digital-duck/openspec-console"
+Issues = "https://github.com/digital-duck/openspec-console/issues"
 
 [project.scripts]
-openspec-ui = "openspec_ui.cli:main"
+openspec-console = "openspec_ui.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# the database migrations ship inside the package, so `openspec-console migrate` needs no clone
+[tool.setuptools.package-data]
+openspec_ui = ["migrations/*.py", "migrations/*.mako", "migrations/versions/*.py"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]
-markers = ["integration: drives the real Claude Code CLI (costs money); set OPENSPEC_UI_INTEGRATION=1"]
+markers = ["regression: reads the real store tool and checkouts (zinet); set OPENSPEC_UI_REGRESSION=1", "integration: drives the real Claude Code CLI (costs money); set OPENSPEC_UI_INTEGRATION=1"]

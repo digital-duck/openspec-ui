@@ -15,7 +15,8 @@ import streamlit as st
 
 from openspec_ui.ui.chat_panel import question_form, show_chat
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import LINK_STYLE, get_client, selected, store_name  # noqa: F401
+from openspec_ui.ui.shared import (LINK_STYLE, get_client, resolve_link, selected, store_groups, store_name,  # noqa: F401
+                                   store_params)
 
 STATE_TEXT = {
     "planned": "planned",
@@ -75,7 +76,7 @@ def show_milestones(roadmap: dict[str, Any]) -> None:
 
 
 def link(label: str, repo: str, view: str, item: Optional[str] = None, **kwargs: Any) -> None:
-    params = {"repo": repo, "view": view} | ({"item": item} if item else {})
+    params = {**store_params(repo), "repo": repo, "view": view} | ({"item": item} if item else {})
     st.page_link("console_page.py", label=label, query_params=params, **kwargs)
 
 
@@ -354,7 +355,7 @@ def current_view() -> str:
 
 def open_view(repo: str) -> None:
     st.query_params.pop("item", None)
-    st.query_params.update({"repo": repo, "view": st.session_state["roadmap_view"]})
+    st.query_params.update({**store_params(repo), "repo": repo, "view": st.session_state["roadmap_view"]})
 
 
 def ask_snapshot() -> None:
@@ -373,22 +374,55 @@ def snapshot_form(repo: str) -> None:
             st.form_submit_button("\U0001F4F7", key="roadmap_snapshot", disabled=not repo, help="Snapshot", on_click=ask_snapshot)
 
 
+def ask_reload() -> None:
+    st.session_state["repo_reload_asked"] = True
+
+
+def pick_store(firsts: dict[str, str]) -> None:
+    """A new store selects its first repo, and what was open in the old one is dropped."""
+    st.session_state["roadmap_repo"] = firsts[st.session_state["roadmap_store"]]
+    st.query_params.pop("item", None)
+
+
 def sidebar(client: ApiClient) -> tuple[str, bool]:
     """(repo, refresh clicked). The repo is '' until a registered one is chosen."""
     st.subheader("OpenSpec Console")
-    title, button = st.columns([4, 1], vertical_alignment="center")  # a widget's own label cannot hold a button
-    with title:
-        st.markdown("Repo")
-    with button:
-        reload = st.button("\U0001F5C2\uFE0F", key="repo_reload", help=f"Reload the list of repos registered with {store_name(client)}")
+    reload = st.session_state.pop("repo_reload_asked", False)  # the button sits below the Store dropdown, so it asks for the next run
     repos = client.roadmap_repos(fresh=reload)
+    stores = store_groups(repos)
+    several = len(stores) > 1  # one store: no dropdown and the page is as it was
+    home = {r["value"]: r.get("checkout") for r in repos}
+    st.session_state["store_of"] = {r["value"]: r.get("checkout_name") for r in repos} if several else {}
     labels = {r["value"]: r["label"] for r in repos}
-    default = next((i for i, r in enumerate(repos) if r["default"]), 0)
     if st.session_state.get("roadmap_repo") not in (None, *labels):  # the picked repo is no longer registered
         del st.session_state["roadmap_repo"]
     linked = st.query_params.get("repo")
     unknown = bool(linked) and linked not in labels
-    if linked and not unknown and "roadmap_repo" not in st.session_state:  # a fresh visit to a link; then the picker decides
+    default_repo = next((r["value"] for r in repos if r["default"]), next(iter(labels), None))
+    if several:
+        if st.session_state.get("roadmap_store") not in stores:
+            wanted = linked if linked in labels else default_repo
+            st.session_state["roadmap_store"] = home.get(wanted) or next(iter(stores))
+        mine = st.session_state["roadmap_store"]
+        named = st.query_params.get("store")
+        if named and resolve_link(repos, named, linked)[1]:
+            st.caption(f"The link named the store `{named}`, which does not hold `{linked}`; it is shown in its own store.")
+        if st.session_state.get("roadmap_repo") and home[st.session_state["roadmap_repo"]] != mine:
+            del st.session_state["roadmap_repo"]  # a repo of another store cannot stay picked
+        firsts = {}
+        for r in repos:
+            firsts.setdefault(r.get("checkout"), r["value"])
+        st.selectbox("Store", list(stores), format_func=stores.get, key="roadmap_store", on_change=pick_store, args=(firsts,))
+        repos = [r for r in repos if r.get("checkout") == mine]
+        labels = {r["value"]: r["label"] for r in repos}
+    title, button = st.columns([4, 1], vertical_alignment="center")  # a widget's own label cannot hold a button
+    with title:
+        st.markdown("Repo")
+    with button:
+        st.button("\U0001F5C2\uFE0F", key="repo_reload", on_click=ask_reload,
+                  help=f"Reload the list of repos registered with {store_name(client)}")
+    default = next((i for i, r in enumerate(repos) if r["value"] == default_repo), 0)
+    if linked and not unknown and linked in labels and "roadmap_repo" not in st.session_state:  # a fresh visit to a link; then the picker decides
         st.session_state["roadmap_repo"] = linked
     elif unknown or "roadmap_repo" in st.session_state:
         default = None if unknown and "roadmap_repo" not in st.session_state else 0
@@ -427,7 +461,7 @@ def content(client: ApiClient, repo: str, refresh: bool) -> Optional[str]:
         st.error(e.message, title="The roadmap was not saved")
 
     if current_view() == "decisions":  # read from its own file, so it needs no roadmap
-        st.query_params.update({"repo": repo, "view": "decisions"})
+        st.query_params.update({**store_params(repo), "repo": repo, "view": "decisions"})
         show_decisions(client, repo)
         return None
     try:
@@ -441,7 +475,7 @@ def content(client: ApiClient, repo: str, refresh: bool) -> Optional[str]:
     updated = datetime.fromisoformat(data["modified_at"]).astimezone().strftime("%Y-%m-%d %H:%M")
     st.caption(f"Updated {updated} | {data['path']}")
     view = current_view()
-    st.query_params.update({"repo": repo, "view": view})
+    st.query_params.update({**store_params(repo), "repo": repo, "view": view})
     if view == "specs":
         show_specs(client, repo, data["roadmap"])
     elif view == "changes":

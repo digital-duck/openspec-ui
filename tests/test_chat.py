@@ -243,7 +243,7 @@ def test_the_database_folder_is_created_by_the_migration(tmp_path, monkeypatch):
     monkeypatch.delenv("OPENSPEC_UI_DATABASE_URL", raising=False)
     root = Path(__file__).resolve().parents[1]
     cfg = Config(str(root / "alembic.ini"))
-    cfg.set_main_option("script_location", str(root / "migrations"))
+    cfg.set_main_option("script_location", str(root / "src" / "openspec_ui" / "migrations"))
     command.upgrade(cfg, "head")
     assert (tmp_path / "home" / "openspec" / "data" / "openspec-ui" / "openspec-ui.sqlite3").is_file()
 

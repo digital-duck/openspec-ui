@@ -107,11 +107,14 @@ class ChatLog:
                 "turns": sum(e.kind == "user" for e in events), "matches": []}
 
     def sessions(self, repo: Optional[str] = None, change: Optional[str] = None,
-                 since: Optional[str] = None, q: Optional[str] = None) -> dict[str, Any]:
+                 since: Optional[str] = None, q: Optional[str] = None,
+                 only: Optional[set[str]] = None) -> dict[str, Any]:
+        """`only`: keep the repos in that set (those a store holds); `total` still counts every conversation."""
         floor = _since(since)
         needle = (q or "").strip().casefold()
         grouped = self._by_session()
-        everything = [self._summary(s, grouped.get(s.id, [])) for s in self._repo.chat_sessions(self._workspace)]
+        all_of_them = [self._summary(s, grouped.get(s.id, [])) for s in self._repo.chat_sessions(self._workspace)]
+        everything = [s for s in all_of_them if only is None or s["repo"] in only]
         listed = []
         for summary in everything:
             if repo and summary["repo"] != repo or change and change not in summary["changes"]:
@@ -124,7 +127,7 @@ class ChatLog:
                     continue
             listed.append(summary)
         listed.sort(key=lambda s: s["last_active"], reverse=True)
-        return {"sessions": listed, "total": len(everything),
+        return {"sessions": listed, "total": len(all_of_them),
                 "repos": sorted({s["repo"] for s in everything}),
                 "changes": sorted({c for s in everything if not repo or s["repo"] == repo for c in s["changes"]})}  # of that repo
 

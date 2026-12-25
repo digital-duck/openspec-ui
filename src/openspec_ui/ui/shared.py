@@ -55,4 +55,28 @@ def store_name(client: ApiClient) -> str:
     try:
         return client.roadmap_tool()["name"]
     except (ApiError, KeyError, TypeError):
-        return "graph-store"
+        return "openspec-store"
+
+
+def store_groups(repos: list[dict]) -> dict[str, str]:
+    """The stores (checkouts) that hold the listed repos, in list order: {checkout path: folder name}. Grouped by path, not name."""
+    found: dict[str, str] = {}
+    for repo in repos:
+        if repo.get("checkout"):
+            found.setdefault(repo["checkout"], repo.get("checkout_name") or repo["checkout"])
+    return found
+
+
+def resolve_link(repos: list[dict], store: str | None, repo: str | None) -> tuple[str | None, bool]:
+    """(the checkout of the repo a link names, whether the link named another store). The repo decides; the store is a hint.
+    An unknown repo has no checkout."""
+    mine = next((r for r in repos if r["value"] == repo), None)
+    if not mine:
+        return None, False
+    return mine.get("checkout"), bool(store) and store != mine.get("checkout_name")
+
+
+def store_params(repo: str) -> dict[str, str]:
+    """The `store` part of a link to a repo: only when several stores are offered, so one store keeps today's addresses."""
+    name = st.session_state.get("store_of", {}).get(repo)
+    return {"store": name} if name else {}

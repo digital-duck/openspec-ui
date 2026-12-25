@@ -11,7 +11,7 @@ from typing import Any, Optional
 import streamlit as st
 
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import store_name
+from openspec_ui.ui.shared import store_name, store_params
 
 DECISIONS = {"once": "Allowed once", "session": "Allowed for this session", "deny": "Denied", "auto": "Accepted automatically"}
 OTHER = "Other (type below)"
@@ -199,7 +199,7 @@ def transcript(client: ApiClient, repo: str, change: Optional[str]) -> None:
     branch = f" · branch `{view['branch']}`" if view.get("branch") else ""
     st.markdown(f"**{change or 'No change selected'}** · phase: {view['phase']}{branch}")
     if "last_seq" not in view:  # the page takes new code at once; the engine only when restarted
-        st.warning("The engine is older than this page. Restart `openspec-ui serve` when no turn is running.")
+        st.warning("The engine is older than this page. Restart `openspec-console serve` when no turn is running.")
     if view["warning"]:
         st.warning(view["warning"])
     for overlap in view.get("warnings") or []:
@@ -279,7 +279,7 @@ def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict
     right.toggle("Accept All", key=f"chat_accept_all_{repo}", help=ACCEPT_ALL_HELP, on_change=set_accept_all,
                  args=(client, repo, change), disabled=not (current and view["path"] and not view["missing"]))
     if not current:
-        st.caption("Restart `openspec-ui serve` to use Accept All.")
+        st.caption("Restart `openspec-console serve` to use Accept All.")
     elif view["accept_all"]:
         st.warning("Accept All is on: commands run without asking, unless they look destructive.")
     elif batch:
@@ -299,7 +299,8 @@ def show_others(repo: str, others: Optional[list[dict[str, Any]]]) -> None:
     """The repo's other changes with a turn, each a link to its conversation; those that wait for an answer say so."""
     for other in others or []:
         name = other["change"]
-        params = {"repo": repo, "view": "changes", "item": name} if name else {"repo": repo, "view": "milestones"}
+        extra = store_params(repo)
+        params = {**extra, "repo": repo, "view": "changes", "item": name} if name else {**extra, "repo": repo, "view": "milestones"}
         label = f"**{name or 'No change selected'}** " + ("waits for your answer" if other["waiting"] else "is running")
         st.page_link("console_page.py", label=label, query_params=params, icon="\u2753" if other["waiting"] else "\u23F3")
 

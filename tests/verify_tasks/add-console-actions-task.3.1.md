@@ -23,7 +23,7 @@ It uses the **`notes`** repo (small, no open changes) and a throwaway change, **
    ```
 
 2. Open http://127.0.0.1:8501, pick **notes** under Repo and open the **View** dropdown.
-   - [ ] It lists **Decisions**. If not, the engine or page is running old code: stop both, start `openspec-ui serve` and `openspec-ui ui` again, and reload.
+   - [ ] It lists **Decisions**. If not, the engine or page is running old code: stop both, start `openspec-console serve` and `openspec-console ui` again, and reload.
 3. Leave **Accept All** off, so you see each permission request. Allow what is needed for this change. Deny any commit or push.
 4. If the repo already has a conversation, click **New conversation**.
 
@@ -95,7 +95,7 @@ If tasks are left open, ask the agent to finish them before you go on.
 Not needed for 3.1. It is covered by tests and was tried in a browser, but only with the scripted agent.
 
 17. In the `notes` chat, send: `Use AskUserQuestion to ask me whether I prefer tea or coffee, then repeat my answer.`
-18. While it waits, stop `openspec-ui serve` with Ctrl+C and start it again.
+18. While it waits, stop `openspec-console serve` with Ctrl+C and start it again.
     - [ ] The Decisions view still shows the question as pending.
 19. Answer it there.
     - [ ] A new turn starts in the same conversation, and the agent repeats your answer.

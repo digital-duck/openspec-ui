@@ -27,7 +27,7 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 TURNS_MIN, TURNS_MAX = 1, 10
 KEYS = ("runner", "model", "effort", "max_turns")
 _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,99}")
-SDK_MISSING = "The Agent SDK is not installed. Run `pip install 'openspec-ui[sdk]'` where the engine runs."
+SDK_MISSING = "The Agent SDK is not installed. Run `pip install 'openspec-console[sdk]'` where the engine runs."
 
 # Known coding agents: command, name, and whether the Console can run it with permission requests reaching the user.
 AGENTS = (("claude", "Claude Code", True), ("codex", "Codex CLI", False), ("gemini", "Gemini CLI", False))

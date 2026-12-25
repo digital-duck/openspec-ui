@@ -124,7 +124,7 @@ def test_the_page_shows_the_repo_store_command_and_checkout_read_only(tmp_path, 
     folder.mkdir()
     base = tmp_path / "stores"
     base.mkdir()
-    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(base), store_dir=folder)
+    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(base), store_dirs=(folder,))
     db = make_engine(settings)
     SQLModel.metadata.create_all(db)
     with TestClient(create_app(SqlRepository(db), settings)) as http:

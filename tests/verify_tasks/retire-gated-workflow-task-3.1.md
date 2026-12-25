@@ -1,8 +1,8 @@
 Task 3.1 is a smoke test of what's left after the deletions. It's one chat turn with a permission prompt, then reading it back in the Chat Log. Here are the steps and what to check at each one.
 
 **Start it**
-1. In one terminal, `alembic upgrade head`, then `openspec-ui serve`.
-2. In another, `openspec-ui ui` and open http://127.0.0.1:8501. Use the real agent, not `--demo`, because the demo agent never asks for permission.
+1. In one terminal, `alembic upgrade head`, then `openspec-console serve`.
+2. In another, `openspec-console ui` and open http://127.0.0.1:8501. Use the real agent, not `--demo`, because the demo agent never asks for permission.
 
 **Run one turn**
 3. Pick a registered repo that has a code folder.

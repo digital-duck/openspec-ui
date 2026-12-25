@@ -174,7 +174,7 @@ def test_the_runner_setting(tmp_path, monkeypatch):
     assert load_settings({}).runner == "cli" and load_settings({"OPENSPEC_UI_RUNNER": " SDK "}).runner == "sdk"
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", None)  # importing it fails, as when not installed
     assert make_runner(Settings()).name == "cli"
-    with pytest.raises(RunnerUnavailable, match=r"pip install 'openspec-ui\[sdk\]'.*OPENSPEC_UI_RUNNER=cli"):
+    with pytest.raises(RunnerUnavailable, match=r"pip install 'openspec-console\[sdk\]'.*OPENSPEC_UI_RUNNER=cli"):
         make_runner(Settings(runner="sdk"))
     with pytest.raises(RunnerUnavailable, match="'cli' or 'sdk'"):
         make_runner(Settings(runner="other"))

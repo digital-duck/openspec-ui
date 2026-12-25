@@ -154,3 +154,84 @@ def test_each_turn_shows_its_own_model_and_an_older_turn_none(world):
     captions = [c.value for c in open_log(client, session=str(s.id)).caption if c.value.startswith("Turn ")]
     assert "model `claude-opus-9`" in captions[0] and "model `claude-haiku-9`" in captions[1]
     assert "model" not in captions[2]
+
+
+# --- the Store filter (filter-chat-log-by-store)
+
+@pytest.fixture
+def two_stores(tmp_path):
+    """`demo` held by checkout `stores`, `zinet` by `co2`; a conversation for each."""
+    folder = tmp_path / "stores"
+    folder.mkdir()
+    stub.make_store(folder)
+    (folder / "co2").mkdir()
+    (folder / "co2.on").write_text("1")
+    settings = replace(settings_for(tmp_path), store_command=stub.graph_store(folder), store_dirs=(folder, folder / "co2"))
+    db = make_engine(settings)
+    SQLModel.metadata.create_all(db)
+    repo = SqlRepository(db)
+    record(repo, "demo", TALK)
+    record(repo, "zinet", [("user", {"text": "hello zinet", "change": "add-z", "phase": "build"})])
+    with TestClient(create_app(repo, settings)) as http:
+        yield folder, ApiClient("http://engine.test", http=http)
+
+
+def test_the_engine_keeps_only_repos_of_the_store_and_total_counts_all(two_stores):
+    folder, client = two_stores
+    mine = client.log_sessions(store=str(folder / "co2"))
+    assert mine["repos"] == ["zinet"] and mine["changes"] == ["add-z"] and len(mine["sessions"]) == 1
+    assert mine["total"] == 2
+    assert client.log_sessions(store=str(folder / "nowhere"))["sessions"] == []
+    assert len(client.log_sessions()["sessions"]) == 2  # no store: unchanged
+
+
+def test_picking_a_store_narrows_repo_change_and_list(two_stores):
+    folder, client = two_stores
+    at = open_log(client)
+    store = at.selectbox(key="log_store")
+    assert store.options == ["All", "stores", "co2"]
+    assert at.selectbox(key="log_repo").options == ["All", "demo", "zinet"]
+    store.set_value(str(folder / "co2")).run()
+    assert at.selectbox(key="log_repo").options == ["All", "zinet"]
+    assert at.selectbox(key="log_change").options == ["All", "add-z"]
+    assert "1 conversation," in text(at) and "demo" not in text(at).split("newest activity first")[-1]
+
+
+def test_a_repo_of_another_store_is_cleared(two_stores):
+    folder, client = two_stores
+    at = open_log(client)
+    at.selectbox(key="log_repo").set_value("demo").run()
+    at.selectbox(key="log_store").set_value(str(folder / "co2")).run()
+    assert at.selectbox(key="log_repo").value == "All"
+
+
+def test_one_store_shows_no_store_filter(world):
+    repo, client = world
+    record(repo, "demo", TALK)
+    at = open_log(client)
+    assert "log_store" not in [s.key for s in at.selectbox]
+
+
+def test_the_console_store_dropdown_is_above_the_repo_heading(two_stores):
+    folder, client = two_stores
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.session_state["_client"] = client
+    at.run()
+    labels = [e.label for e in at.sidebar.selectbox]
+    assert labels[:2] == ["Store", "Repo"]
+    order = [getattr(e, "key", None) for e in at.sidebar]
+    assert order.index("roadmap_store") < order.index("repo_reload") < order.index("roadmap_repo")
+
+
+def test_store_repo_and_change_cascade_down_and_clear_when_a_parent_changes(two_stores):
+    folder, client = two_stores
+    at = open_log(client)
+    at.selectbox(key="log_repo").set_value("demo").run()
+    assert at.selectbox(key="log_change").options == ["All", "add-x"]
+    at.selectbox(key="log_change").set_value("add-x").run()
+    at.selectbox(key="log_store").set_value(str(folder / "co2")).run()  # demo is not in co2
+    assert at.selectbox(key="log_repo").value == "All" and at.selectbox(key="log_change").value == "All"
+    assert at.selectbox(key="log_change").options == ["All", "add-z"]
+    at.selectbox(key="log_store").set_value("All").run()  # back to every store: everything is offered again
+    assert at.selectbox(key="log_repo").options == ["All", "demo", "zinet"]
+    assert at.selectbox(key="log_change").options == ["All", "add-x", "add-z"]
