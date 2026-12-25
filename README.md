@@ -28,6 +28,8 @@ Only registered repos can be picked. One with no code folder recorded (`openspec
 
 The command, the PyPI package and the repo are called **`openspec-console`**; the Python package is `openspec_ui`. Another project, [`openspec-ui`](https://pypi.org/project/openspec-ui/) on PyPI (not this one), also uses the Python package name `openspec_ui`: install the two in separate virtual environments.
 
+Names you will meet: the **command, PyPI package and GitHub repo** are `openspec-console`. The **Python package** (`openspec_ui`), the **environment variables** (`OPENSPEC_UI_*`), and the **default database and settings files** (`~/openspec/data/openspec-ui/openspec-ui.sqlite3`, `~/openspec/openspec-ui.settings.yaml`) keep the older name `ui`; they work as written. A repo's **store id** is its `store:` line in `openspec/config.yaml` if it has one, else its folder name in lower case (change it with `openspec-store register <folder> --id <id>`). This repo's own line is `store: ui`, so a clone registers as `ui` whatever its folder is called.
+
 ## Development
 
 ```bash

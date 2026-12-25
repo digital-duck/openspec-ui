@@ -236,14 +236,15 @@ QUEUE_MARK = {"waiting": "waiting", "running": "running", "done": "done", "faile
 
 
 def show_queue(queue: Optional[dict[str, Any]]) -> None:
-    """Progress of Apply on several changes, and where it ended."""
+    """Progress of Apply or Archive on several changes, and where it ended."""
     if not queue:
         return
+    doing, noun = ("Archiving", "Archive") if queue.get("action") == "archive" else ("Applying", "Apply")
     if queue["active"]:
         current = next((i["change"] for i in queue["items"] if i["state"] == "running"), "")
-        st.markdown(f"**Applying {queue['position']} of {queue['total']}:** {current}")
+        st.markdown(f"**{doing} {queue['position']} of {queue['total']}:** {current}")
     else:
-        st.markdown(f"**Apply of {queue['total']} changes ended.** {queue['reason'] or ''}".strip())
+        st.markdown(f"**{noun} of {queue['total']} changes ended.** {queue['reason'] or ''}".strip())
     st.caption(" | ".join(f"{i['change']}: {QUEUE_MARK.get(i['state'], i['state'])}" for i in queue["items"]))
     for item in queue["items"]:
         if item["state"] == "skipped":
@@ -253,20 +254,37 @@ def show_queue(queue: Optional[dict[str, Any]]) -> None:
 BATCH_WAITS = "Accept All is off, so the queue will wait at each permission request and question."
 
 
+BATCH_STATE = {"apply": "active", "archive": "complete"}  # the state of the ticked changes each button acts on
+BATCH_WORD = {"apply": ("Apply", "in progress"), "archive": ("Archive", "ready to archive")}
+
+
+def batch_hint(action: str, ticked: dict[str, str]) -> tuple[list[str], str]:
+    """The ticked changes `action` acts on, and what its hover text says."""
+    verb, word = BATCH_WORD[action]
+    mine = [n for n, state in ticked.items() if state == BATCH_STATE[action]]
+    if not mine:
+        return mine, f"None of the ticked changes is {word}"
+    hint = (f"{verb} {len(mine)} change{'s' if len(mine) > 1 else ''} one after another, in a new conversation each "
+            f"and after those they must start after: {', '.join(mine)}")
+    others = [n for n in ticked if n not in mine]
+    return mine, hint + (f". Skipped, not {word}: {', '.join(others)}" if others else "")
+
+
 def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict[str, Any], ready: bool,
-                 ticked: Optional[list[str]] = None) -> None:
-    """The workflow buttons, the one that fits the phase highlighted. `ready`: a turn can start. `ticked`: the in-progress
-    changes ticked in the list, in list order; two or more make Apply apply them one after another, in the engine's order."""
+                 ticked: Optional[dict[str, str]] = None) -> None:
+    """The workflow buttons, the one that fits the phase highlighted. `ready`: a turn can start. `ticked`: the changes ticked
+    in the list, in list order, each with its state; with two or more, Apply works through the ticked in-progress ones and
+    Archive through the ticked ready-to-archive ones, one after another, in the engine's order."""
     *steps, save = view["actions"]
-    ticked = ticked or []
+    ticked = ticked or {}
     batch = len(ticked) >= 2
     clicked, name = None, None
     for column, action in zip(st.container(key="actions").columns(len(steps), gap="xxsmall"), steps):
-        together = batch and action["id"] == "apply"
-        hint = (f"Apply {len(ticked)} changes one after another, in a new conversation each and after those they "
-                f"must start after: {', '.join(ticked)}") if together else action["hint"]
+        together = batch and action["id"] in BATCH_STATE
+        mine, hint = batch_hint(action["id"], ticked) if together else ([], action["hint"])
+        usable = bool(mine) if together else action["enabled"]
         if column.button(action["label"], key=f"act_{action['id']}", help=hint, width="stretch",
-                         disabled=not (ready and (action["enabled"] or together)), type="primary" if action["suggested"] else "secondary"):
+                         disabled=not (ready and usable), type="primary" if action["suggested"] else "secondary"):
             clicked = action["id"]
     left, right = st.container(key="extras").columns([10, 11], gap="xxsmall", vertical_alignment="center")
     with left.popover(save["label"], help=save["hint"], disabled=not (ready and save["enabled"]), width="stretch"):
@@ -286,8 +304,8 @@ def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict
         st.caption(BATCH_WAITS)
     if clicked:
         try:
-            if clicked == "apply" and batch:
-                client.chat_batch(repo, ticked, change)
+            if clicked in BATCH_STATE and batch:
+                client.chat_batch(repo, list(ticked), change, clicked)
             else:
                 client.chat_action(repo, clicked, change, name)
         except ApiError as e:
@@ -305,7 +323,7 @@ def show_others(repo: str, others: Optional[list[dict[str, Any]]]) -> None:
         st.page_link("console_page.py", label=label, query_params=params, icon="\u2753" if other["waiting"] else "\u23F3")
 
 
-def show_chat(client: ApiClient, repo: str, change: Optional[str], ticked: Optional[list[str]] = None) -> None:
+def show_chat(client: ApiClient, repo: str, change: Optional[str], ticked: Optional[dict[str, str]] = None) -> None:
     """Call inside `with st.sidebar`."""
     try:
         view = chat_view(client, repo, change)

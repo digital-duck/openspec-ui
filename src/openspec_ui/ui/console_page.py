@@ -84,9 +84,10 @@ def tick_key(name: str) -> str:
     return f"batch_tick_{name}"
 
 
-def pick(view: str, repo: str, entries: dict[str, str], tickable: frozenset[str] = frozenset(),
+def pick(view: str, repo: str, entries: dict[str, str], tickable: Optional[dict[str, str]] = None,
          progress: Optional[dict[str, str]] = None, titles: Optional[dict[str, str]] = None) -> str:
-    """The list pane: one link per entry, with a checkbox before those in `tickable`; returns the name in the URL, or the first.
+    """The list pane: one link per entry, with a checkbox before those in `tickable` (name -> the verb it is ticked for);
+    returns the name in the URL, or the first.
     `titles`: what to show for a name, when it is not the name itself."""
     picked = st.query_params.get("item")
     if picked not in entries:
@@ -103,7 +104,7 @@ def pick(view: str, repo: str, entries: dict[str, str], tickable: frozenset[str]
                 continue
             box, label = st.columns([1, 7], gap="xxsmall", vertical_alignment="center")
             if name in tickable:
-                box.checkbox(f"Apply {name} together with the other ticked changes", key=tick_key(name), label_visibility="collapsed")
+                box.checkbox(f"{tickable[name]} {name} together with the other ticked changes", key=tick_key(name), label_visibility="collapsed")
             with label:
                 link(text, repo, view, name)
     return picked
@@ -238,6 +239,7 @@ def show_specs(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> None:
         show_documents(client, repo, "spec", name)
 
 
+TICK_VERB = {"active": "Apply", "complete": "Archive"}  # the states that have a checkbox, and what ticking one is for
 GROUP_ORDER = ("active", "complete", "planned", "archived")  # in progress first, archived last
 
 
@@ -261,12 +263,12 @@ def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optio
         return None
     st.caption("  ".join(f"{CHANGE_EMOJI[state]} {text}" for state, text in STATE_TEXT.items()))
     left, right = st.columns([1, 4])
-    active = frozenset(n for n, c in changes.items() if c["state"] == "active")
+    tickable = {n: TICK_VERB[c["state"]] for n, c in changes.items() if c["state"] in TICK_VERB}
     with left:
-        name = pick("changes", repo, {n: CHANGE_EMOJI.get(c["state"], "") for n, c in changes.items()}, active,
+        name = pick("changes", repo, {n: CHANGE_EMOJI.get(c["state"], "") for n, c in changes.items()}, tickable,
                     {n: item_row(c)["Tasks"] for n, c in changes.items() if c["state"] != "planned"})
-    # in the list's order, which is the order they are applied in
-    st.session_state["batch_ticked"] = [n for n in changes if n in active and st.session_state.get(tick_key(n))]
+    # in the list's order, which is the order they run in; the state says which button acts on a change
+    st.session_state["batch_ticked"] = {n: changes[n]["state"] for n in tickable if st.session_state.get(tick_key(n))}
     with right:
         change = changes[name]
         row = item_row(change)
@@ -506,7 +508,7 @@ def render() -> None:
     change = content(client, repo, refresh)
     if "repo" in st.query_params:
         st.session_state["console_place"] = st.query_params.to_dict()
-    ticked = st.session_state.get("batch_ticked", []) if current_view() == "changes" else []
+    ticked = st.session_state.get("batch_ticked", {}) if current_view() == "changes" else {}
     with st.sidebar:
         show_chat(client, repo, change, ticked)
         snapshot_form(repo)

@@ -143,3 +143,111 @@ def test_the_queue_is_dropped_by_a_restart(make):
     w.stop()
     w.start()
     assert w.view()["queue"] is None and not w.view()["running"]
+
+
+# --- archiving several ready-to-archive changes
+
+def with_complete(w, *names):
+    """Ready-to-archive changes: every task ticked. `add-x` is one already."""
+    for name in names:
+        folder = w.base / "demo" / "openspec" / "changes" / name
+        folder.mkdir(parents=True)
+        (folder / "tasks.md").write_text("- [x] one\n")
+    w.http.post("/roadmap/refresh", json={"repo": "demo"})
+
+
+def archive(w, *changes, **kw):
+    return w.post("batch", changes=list(changes), action="archive", **kw)
+
+
+def prompts(w):
+    return [c.prompt.split("\n")[0] for c in w.agent.calls]
+
+
+def test_ready_to_archive_changes_are_archived_in_list_order_each_in_a_new_conversation(make):
+    w = make([h.say("a")], [h.say("b")], [h.say("c")], changes=())
+    with_complete(w, "add-a", "add-b")
+    assert archive(w, "add-x", "add-a", "add-b").status_code == 202
+    view = w.wait(done)
+    assert states(view) == ["done"] * 3 and view["queue"]["action"] == "archive" and (view["queue"]["position"], view["queue"]["total"]) == (3, 3)
+    assert prompts(w) == [f"/openspec-archive-change {n} (store `demo`)" for n in ("add-x", "add-a", "add-b")]
+    assert [c.session_id for c in w.agent.calls] == [None] * 3
+    assert sorted(t.change_name for t in w.repo.chat_turns("default", "demo")) == ["add-a", "add-b", "add-x"]
+
+
+def test_a_prerequisite_is_archived_first_and_is_not_checked_for_being_done(make):
+    w = make([h.say("b")], [h.say("a")], changes=())
+    with_complete(w, "add-a", "add-b")
+    (w.base / "demo" / "openspec" / "changes" / "add-a" / "tasks.md").write_text("Start after `add-b` is done.\n\n- [x] one\n")
+    archive(w, "add-a", "add-b")
+    assert states(w.wait(done)) == ["done", "done"]
+    assert prompts(w)[0].startswith("/openspec-archive-change add-b")
+
+
+def test_a_mixed_list_skips_the_changes_of_the_other_kind_and_counts_only_the_rest(make):
+    w = make([h.say("x")], [h.say("a")], [h.say("b")])  # add-a, add-b, add-c are in progress; add-x is complete
+    assert batch(w, "add-a", "add-x", "add-b").status_code == 202  # Apply skips the complete one
+    view = w.wait(done)
+    assert [(i["change"], i["state"]) for i in view["queue"]["items"]] == [("add-a", "done"), ("add-b", "done"), ("add-x", "skipped")]
+    assert view["queue"]["items"][2]["reason"] == "ready to archive, not in progress" and (view["queue"]["position"], view["queue"]["total"]) == (2, 2)
+    assert prompts(w) == [f"/openspec-apply-change add-{n} (store `demo`)" for n in "ab"]
+    w.agent.calls.clear()
+    assert archive(w, "add-c", "add-x", "add-a").status_code == 202  # Archive skips the in-progress ones; one match is a queue of one
+    view = w.wait(lambda v: done(v) and v["queue"]["action"] == "archive")
+    assert [(i["change"], i["state"]) for i in view["queue"]["items"]] == [("add-x", "done"), ("add-c", "skipped"), ("add-a", "skipped")]
+    assert view["queue"]["items"][1]["reason"] == "in progress, not ready to archive" and prompts(w) == ["/openspec-archive-change add-x (store `demo`)"]
+
+
+@pytest.mark.parametrize("names, reason", [
+    (["add-a"], "None of the ticked changes is ready to archive"),
+    (["add-a", "nope"], "nope"),
+])
+def test_an_archive_that_matches_nothing_or_names_an_unknown_change_is_refused(make, names, reason):
+    w = make()
+    r = archive(w, *names)
+    assert r.status_code == 422 and reason in r.text and not w.agent.calls and w.view()["queue"] is None
+
+
+def test_an_unknown_action_is_refused_and_no_action_still_applies(make):
+    w = make([h.say("a")], [h.say("b")])
+    r = w.post("batch", changes=["add-a", "add-b"], action="delete")
+    assert r.status_code == 422 and "delete" in r.text and not w.agent.calls
+    assert w.post("batch", changes=["add-a", "add-b"]).status_code == 202  # as before the action existed
+    assert states(w.wait(done)) == ["done", "done"] and prompts(w)[0].startswith("/openspec-apply-change")
+
+
+def test_a_failed_archive_ends_the_queue(make, monkeypatch):
+    w = make([h.say("a")], [h.say("b")], [h.say("c")], changes=())
+    with_complete(w, "add-a", "add-b")
+    original = w.agent.run_turn
+    n = {"turns": 0}
+
+    async def run_turn(request, ask):
+        n["turns"] += 1
+        async for event in original(request, ask):
+            if n["turns"] == 2 and event.kind.value == "finished":
+                event.data["status"] = "error"
+            yield event
+
+    monkeypatch.setattr(w.agent, "run_turn", run_turn)
+    archive(w, "add-x", "add-a", "add-b")
+    view = w.wait(done)
+    assert states(view) == ["done", "failed", "not_run"] and len(w.agent.calls) == 2 and "add-a" in view["queue"]["reason"]
+
+
+def test_stop_ends_a_running_archive_and_the_rest(make):
+    w = make([h.say("working"), ("ask", "Bash", {"command": "slow"})], [], changes=())
+    with_complete(w, "add-a")
+    archive(w, "add-x", "add-a")
+    w.waiting()
+    assert w.post("stop").json() == {"stopping": True}
+    assert states(w.wait(done)) == ["stopped", "not_run"] and len(w.agent.calls) == 1
+
+
+def test_an_archive_running_elsewhere_refuses_the_archive_queue(make):
+    w = make([("ask", "Bash", {"command": "slow"})], [], changes=())
+    with_complete(w, "add-a")
+    assert w.send("/openspec-archive-change add-x (store `demo`)").status_code == 202
+    w.waiting()
+    r = archive(w, "add-a", "add-x")
+    assert r.status_code == 409 and not w.view()["queue"]

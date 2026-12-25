@@ -44,6 +44,7 @@ class BatchIn(BaseModel):
     repo: str
     changes: list[str]
     change: Optional[str] = None  # the selected one: its conversation says whether Accept All is on
+    action: str = "apply"  # apply | archive: what to do with the ticked changes of the matching state
 
 
 class AcceptAllIn(BaseModel):
@@ -194,7 +195,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
 
     @app.post("/chat/batch", status_code=202)
     async def chat_batch(body: BatchIn):
-        return await chat.apply_many(body.repo, body.changes, body.change)
+        return await chat.batch(body.repo, body.action, body.changes, body.change)
 
     @app.post("/chat/send", status_code=202)
     async def chat_send(body: SendIn):

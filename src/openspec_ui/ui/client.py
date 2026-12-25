@@ -71,8 +71,8 @@ class ApiClient:
     def chat_action(self, repo: str, action: str, change: Optional[str] = None, name: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/action", json={"repo": repo, "action": action, "change": change, "name": name})
 
-    def chat_batch(self, repo: str, changes: list[str], change: Optional[str] = None) -> dict:
-        return self._call("POST", "/chat/batch", json={"repo": repo, "changes": changes, "change": change})
+    def chat_batch(self, repo: str, changes: list[str], change: Optional[str] = None, action: str = "apply") -> dict:
+        return self._call("POST", "/chat/batch", json={"repo": repo, "changes": changes, "change": change, "action": action})
 
     def chat_answer(self, repo: str, ask_id: str, decision: Optional[str] = None,
                     answers: Optional[dict] = None) -> dict:

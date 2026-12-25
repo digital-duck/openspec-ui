@@ -33,6 +33,8 @@ from .runner.events import EventKind
 from .worktrees import WorktreeError
 
 log = logging.getLogger(__name__)
+BATCH_KINDS = {"apply": ("active", "in progress"), "archive": ("complete", "ready to archive")}  # action -> the state it acts on
+BATCH_WORDS = {"active": "in progress", "complete": "ready to archive", "planned": "planned", "archived": "archived"}
 NOT_SAVED = "Part of this conversation could not be saved to the log."
 
 
@@ -86,7 +88,8 @@ class _Pending:
 class _Queue:
     """Changes to apply one after another. In memory only: a restart drops it and nothing resumes it."""
 
-    items: list[dict[str, str]]  # {"change", "state": waiting | running | done | failed | stopped | skipped | not_run}, "reason" if skipped
+    items: list[dict[str, Any]]  # {"change", "state": waiting | running | done | failed | stopped | skipped | not_run}, "reason" if skipped, "excluded" if it was ticked but is not of the queue's kind
+    action: str = "apply"  # apply | archive: what each turn of the queue asks the agent to do
     active: bool = True
     cancelled: bool = False
     reason: Optional[str] = None
@@ -142,8 +145,9 @@ def _same_specs(root: Path, change: str) -> list[tuple[str, list[str]]]:
 def queue_view(queue: Optional[_Queue]) -> Optional[dict[str, Any]]:
     if queue is None:
         return None
-    started = sum(1 for i in queue.items if i["state"] not in ("waiting", "not_run"))
-    return {"items": [dict(i) for i in queue.items], "position": started, "total": len(queue.items),
+    counted = [i for i in queue.items if not i.get("excluded")]  # a change of the other kind is shown, but is no part of "N of M"
+    started = sum(1 for i in counted if i["state"] not in ("waiting", "not_run"))
+    return {"items": [dict(i) for i in queue.items], "action": queue.action, "position": started, "total": len(counted),
             "active": queue.active, "reason": queue.reason}
 
 
@@ -383,9 +387,19 @@ class ChatService:
         return {"started": True}
 
     async def apply_many(self, repo: str, changes: list[str], change: Optional[str] = None) -> dict[str, Any]:
-        """Apply the given in-progress changes one after another, each in a new conversation and after those it must
-        start after. A change whose prerequisite is not done is skipped. The first turn that does not finish ends the queue.
-        Accept All stays on if the user turned it on in the conversation this is asked from, that of `change`."""
+        return await self.batch(repo, "apply", changes, change)
+
+    async def archive_many(self, repo: str, changes: list[str], change: Optional[str] = None) -> dict[str, Any]:
+        return await self.batch(repo, "archive", changes, change)
+
+    async def batch(self, repo: str, action: str, changes: list[str], change: Optional[str] = None) -> dict[str, Any]:
+        """Apply the ticked in-progress changes, or archive the ticked ready-to-archive ones, one after another, each in a new
+        conversation. Apply goes after those a change must start after and skips a change whose prerequisite is not done; Archive
+        only keeps that order. A ticked change of the other kind is shown as skipped. The first turn that does not finish ends the
+        queue. Accept All stays on if the user turned it on in the conversation this is asked from, that of `change`."""
+        if action not in BATCH_KINDS:
+            raise ChatError(f"unknown action {action!r}")
+        kind, word = BATCH_KINDS[action]
         names = list(dict.fromkeys(c.strip() for c in changes if c.strip()))
         if not names:
             raise ChatError("Tick at least one change")
@@ -396,22 +410,28 @@ class ChatService:
             found = await asyncio.to_thread(self.roadmaps.read, repo)
         except RoadmapError as e:
             raise ChatError(str(e)) from None
-        active = {c["change"] for c in (found["roadmap"] or {}).get("changes", []) if c["state"] == "active"}
-        if not found["generated"] or any(n not in active for n in names):
-            raise ChatError("Only changes that are in progress can be applied together: "
-                            + ", ".join(n for n in names if n not in active))
+        states = {c["change"]: c["state"] for c in (found["roadmap"] or {}).get("changes", [])}
+        unknown = [n for n in names if n not in states]
+        if not found["generated"] or unknown:
+            raise ChatError(f"Not changes of this repo: {', '.join(unknown)}" if unknown else "The roadmap has not been read yet")
+        matching = [n for n in names if states[n] == kind]
+        if not matching:
+            raise ChatError(f"None of the ticked changes is {word}: {', '.join(names)}")
         # checked after the awaits above, so nothing slips in
         split, root = self._split[repo], Path(store["store"])
         queue = self._queues.get(repo)
         if queue and queue.active:
-            raise ChatBusy("Changes of this repo are already being applied")
-        slots = {n: self._slot(repo, store, n) for n in names}
+            raise ChatBusy("Changes of this repo are already being applied or archived")
+        slots = {n: self._slot(repo, store, n) for n in matching}
         for slot in dict.fromkeys(slots.values()):
             self._check_free(repo, self._live(repo, slot))
         folder = None if split else Path(store["path"]).resolve()
-        self._check_room(repo, folder, self._config().max_turns)
-        names = ordered(names, {n: prerequisites(root, n) for n in names})
-        self._queues[repo] = queue = _Queue([{"change": n, "state": "waiting"} for n in names], folder=folder,
+        self._check_room(repo, folder, self._config().max_turns, archiving=root.resolve() if action == "archive" else None)
+        matching = ordered(matching, {n: prerequisites(root, n) for n in matching})
+        items: list[dict[str, Any]] = [{"change": n, "state": "waiting"} for n in matching]
+        items += [{"change": n, "state": "skipped", "excluded": True,
+                   "reason": f"{BATCH_WORDS.get(states[n], states[n])}, not {word}"} for n in names if states[n] != kind]
+        self._queues[repo] = queue = _Queue(items, action=action, folder=folder,
                                             accept_all=self._live(repo, self._slot(repo, store, change)).accept_all)
         queue.task = asyncio.create_task(self._run_queue(repo, queue, store))
         return {"started": True, "queue": queue_view(queue)}
@@ -421,12 +441,16 @@ class ChatService:
         unmerged = {"unmerged": lambda name: worktrees.unmerged(code, name)} if self._split[repo] else {}
         try:
             for item in queue.items:
+                if item["state"] != "waiting":  # ticked, but of the other kind
+                    continue
                 if queue.cancelled:
                     queue.reason = queue.reason or "stopped by the user"
                     break
                 # looked up now, not at the start: an earlier turn of this queue may have finished the prerequisite
+                why = None
                 try:
-                    why = await asyncio.to_thread(blocked, root, item["change"], [i["change"] for i in queue.items], **unmerged)
+                    if queue.action == "apply":  # an archive only keeps the order; it does not need the code of what it follows
+                        why = await asyncio.to_thread(blocked, root, item["change"], [i["change"] for i in queue.items], **unmerged)
                 except WorktreeError as e:
                     why = f"what it must start after could not be checked: {e}"
                 if queue.cancelled:  # while that was looked up
@@ -438,7 +462,7 @@ class ChatService:
                 item["state"] = "running"
                 live = self._live(repo, self._slot(repo, store, item["change"]))
                 try:
-                    message = actions.prompt("apply", repo, root, item["change"])
+                    message = actions.prompt(queue.action, repo, root, item["change"])
                     self._close(repo, live, queued=True)
                     if live.change:
                         live.accept_all = queue.accept_all

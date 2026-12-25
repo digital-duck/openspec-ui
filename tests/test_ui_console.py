@@ -474,10 +474,12 @@ def queue_done(view):
     return not view["running"] and view["queue"] and not view["queue"]["active"]
 
 
-def test_only_in_progress_changes_have_a_checkbox(make):
+def test_in_progress_and_ready_to_archive_changes_have_a_checkbox(make):
     at = ticked_page(make())
-    assert sorted(c.key for c in at.checkbox if c.key.startswith("batch_tick_")) == ["batch_tick_add-a", "batch_tick_add-b"]  # add-x is complete
-    assert all(c.label.startswith("Apply add-") and "together" in c.label for c in at.checkbox)
+    assert sorted(c.key for c in at.checkbox if c.key.startswith("batch_tick_")) == ["batch_tick_add-a", "batch_tick_add-b", "batch_tick_add-x"]
+    labels = {c.key: c.label for c in at.checkbox}
+    assert labels["batch_tick_add-a"] == "Apply add-a together with the other ticked changes"
+    assert labels["batch_tick_add-x"] == "Archive add-x together with the other ticked changes"
 
 
 def test_apply_with_nothing_or_one_change_ticked_acts_on_the_picked_change(make):
@@ -539,6 +541,75 @@ def test_a_skipped_change_is_shown_with_its_reason(make):
     assert "Apply of 2 changes ended." in text and "add-a: skipped | add-b: done" in text and reason in text
 
 
+def complete_changes(w, *names):
+    for name in names:
+        folder = w.base / "demo" / "openspec" / "changes" / name
+        folder.mkdir(parents=True)
+        (folder / "tasks.md").write_text("- [x] one\n")
+
+
+def archive_page(w, *names):
+    """The Changes list with add-a and add-b in progress and add-x, add-y and add-z ready to archive; `names` ticked."""
+    with_open_changes(w, "add-a", "add-b")
+    complete_changes(w, "add-y", "add-z")
+    at = view(refresh(chat_page(w)), "changes")
+    for name in names:
+        at.checkbox(key=f"batch_tick_{name}").check()
+    return at.run() if names else at
+
+
+def test_archive_with_several_ticked_archives_them_in_list_order_and_shows_progress(make):
+    w = make([("ask", "Bash", {"command": "slow"})], [])
+    at = archive_page(w, "add-y", "add-x")
+    button = at.button(key="act_archive")
+    assert not button.disabled and "2 changes" in button.help and "add-x, add-y" in button.help
+    assert "Accept All is off, so the queue will wait at each permission request and question." in chat_text(at)
+    button.click().run()
+    w.waiting()
+    text = chat_text(at.run())
+    assert "Archiving 1 of 2:** add-x" in text and "add-x: running | add-y: waiting" in text
+    w.post("answer", id=w.view()["pending"][0]["id"], decision="once")
+    w.wait(queue_done)
+    text = chat_text(at.run())
+    assert "Archive of 2 changes ended." in text and "add-x: done | add-y: done" in text
+    assert [c.prompt.split("\n")[0] for c in w.agent.calls] == [f"/openspec-archive-change add-{n} (store `demo`)" for n in "xy"]
+
+
+def test_each_button_acts_on_its_own_kind_and_names_the_others_as_skipped(make):
+    w = make([], [])
+    at = archive_page(w, "add-a", "add-b", "add-x")
+    assert "Apply 2 changes" in at.button(key="act_apply").help and "Skipped, not in progress: add-x" in at.button(key="act_apply").help
+    assert "Archive 1 change one after" in at.button(key="act_archive").help and "Skipped, not ready to archive: add-a, add-b" in at.button(key="act_archive").help
+    at.button(key="act_archive").click().run()  # one match is a queue of one, not the picked change
+    queue = w.wait(queue_done)["queue"]
+    assert queue["action"] == "archive" and [(i["change"], i["state"]) for i in queue["items"]] == [
+        ("add-x", "done"), ("add-a", "skipped"), ("add-b", "skipped")]
+    assert [c.prompt.split("\n")[0] for c in w.agent.calls] == ["/openspec-archive-change add-x (store `demo`)"]
+    text = chat_text(at.run())
+    assert "Archive of 1 changes ended." in text and "Skipped add-a: in progress, not ready to archive" in text
+
+
+def test_a_button_with_no_matching_ticked_change_is_disabled_and_says_so(make):
+    at = archive_page(make(), "add-a", "add-b")
+    assert at.button(key="act_archive").disabled and at.button(key="act_archive").help == "None of the ticked changes is ready to archive"
+    assert not at.button(key="act_apply").disabled
+
+
+def test_archive_with_one_change_ticked_still_acts_on_the_picked_change(make):
+    at = archive_page(make(), "add-y")
+    assert at.button(key="act_archive").help == "/openspec-archive-change add-a (store `demo`)"
+    assert "wait at each permission" not in chat_text(at)
+
+
+def test_the_client_starts_an_archive_batch(make):
+    w = make([], [])
+    complete_changes(w, "add-y")
+    api = ApiClient("http://engine.test", http=w.http)
+    api.refresh_roadmap("demo")
+    assert api.chat_batch("demo", ["add-x", "add-y"], action="archive")["queue"]["action"] == "archive"
+    assert [i["change"] for i in w.wait(queue_done)["queue"]["items"]] == ["add-x", "add-y"]
+
+
 def test_the_client_starts_a_batch(make):
     w = make([], [])
     with_open_changes(w, "add-a", "add-b")
@@ -558,7 +629,8 @@ def test_changes_are_grouped_by_state_and_sorted_within_each_group(make):
     names = [parse_qs(p.query_string)["item"][0] for p in links(at.main)]
     assert names[:3] == ["add-2", "add-10", "add-b"] and names[3] == "add-x"  # in progress, then ready to archive
     assert names[4:] == sorted(names[4:]) and all(n.endswith(("alpha", "zeta")) for n in names[4:])  # archived last
-    assert [c.key for c in at.checkbox if c.key.startswith("batch_tick_")] == ["batch_tick_add-2", "batch_tick_add-10", "batch_tick_add-b"]
+    assert [c.key for c in at.checkbox if c.key.startswith("batch_tick_")] == [
+        "batch_tick_add-2", "batch_tick_add-10", "batch_tick_add-b", "batch_tick_add-x"]  # no box for archived changes
 
 
 # --- tabs: only new messages are fetched, and a change made elsewhere is shown
