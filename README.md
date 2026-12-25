@@ -2,7 +2,7 @@
 
 A local web console over [OpenSpec](https://github.com/Fission-AI/OpenSpec) for working with Claude Code over many repositories. It puts a repo's roadmap, specs and changes beside a chat with the agent, so you can read what was agreed, send the next workflow step and answer permission requests in one place. OpenSpec is the contract layer between AI agent and engineer.
 
-Status: single-user and local only.
+Status: single-user and local only. Version 0.1.0 is on [PyPI](https://pypi.org/project/openspec-console/): `pip install openspec-console`.
 
 > **Use it with [openspec-store](https://github.com/digital-duck/openspec-store).** The stores (specs and changes, one per repo, kept outside the code repos) are managed by `openspec-store`; this Console reads and writes them through that command, so the two are used together. It is a dependency: installing the Console installs `openspec-store`.
 
