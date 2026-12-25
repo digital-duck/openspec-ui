@@ -78,6 +78,14 @@ pytest                                     # needs '.[dev]'
 OPENSPEC_UI_REGRESSION=1 pytest -m regression   # real tool and checkouts, with the public `zinet` store; read-only
 ```
 
+## Publish (from graph-store to openspec-store)
+
+```bash
+openspec-store publish graflang --check      # checks only, changes nothing
+openspec-store publish graflang --dry-run    # checks and lists every step, changes nothing
+openspec-store publish graflang              # does it
+```
+
 ## More
 
 [openspec-store](https://github.com/digital-duck/openspec-store): the companion tool that creates, registers and publishes the stores this Console shows (`register`, `publish`, `locations`, `roadmap`, the search page, the Claude Code skill).
