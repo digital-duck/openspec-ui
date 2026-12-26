@@ -9,11 +9,18 @@ SCAN = list((ROOT / "src" / "openspec_ui").rglob("*.py"))
 FORBIDDEN = [r"\bPRAGMA\b", r"\bAUTOINCREMENT\b", r"(?<!\.)\bsqlite3\b", r"sqlite_master", r"sqlalchemy\.dialects", r"\.text\("]
 
 
+# The one file that opens the connection may set SQLite's lock wait and journal mode (database-access).
+CONNECTION_SETUP = ROOT / "src" / "openspec_ui" / "db" / "session.py"
+ALLOWED_IN_SETUP = {r"\bPRAGMA\b"}
+
+
 def test_no_engine_specific_sql():
     hits = []
     for f in SCAN:
         text = f.read_text()
         for pat in FORBIDDEN:
+            if f == CONNECTION_SETUP and pat in ALLOWED_IN_SETUP:
+                continue
             if re.search(pat, text):
                 hits.append((f.name, pat))
     assert not hits, hits

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "openspec-console"
-version = "0.1.0"
+version = "0.1.1"
 description = "A local web console over OpenSpec: roadmap, specs and changes beside a chat with Claude Code, with a recorded Chat Log"
 readme = "README.md"
 license = { file = "LICENSE" }

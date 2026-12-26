@@ -224,6 +224,18 @@ ACCEPT_ALL_HELP = ("Run commands and file edits of this conversation without ask
                    "Off again after New conversation or an engine restart.")
 
 
+SYNC_NOW_HELP = ("Archive: sync the change's specs into the main specs without asking first (for each change of a ticked "
+                 "batch too). Only that question; permission requests are Accept All's, and anything else still waits. "
+                 "Off again after New conversation or an engine restart.")
+
+
+def set_sync_now(client: ApiClient, repo: str, change: Optional[str]) -> None:
+    try:
+        client.chat_sync_now(repo, st.session_state[f"chat_sync_now_{repo}"], change)
+    except ApiError as e:
+        st.session_state["chat_error"] = e.message
+
+
 def set_accept_all(client: ApiClient, repo: str, change: Optional[str]) -> None:
     try:
         client.chat_accept_all(repo, st.session_state[f"chat_accept_all_{repo}"], change)
@@ -286,7 +298,7 @@ def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict
         if column.button(action["label"], key=f"act_{action['id']}", help=hint, width="stretch",
                          disabled=not (ready and usable), type="primary" if action["suggested"] else "secondary"):
             clicked = action["id"]
-    left, right = st.container(key="extras").columns([10, 11], gap="xxsmall", vertical_alignment="center")
+    left, right, sync = st.container(key="extras").columns([9, 6, 6], gap="xxsmall", vertical_alignment="center")
     with left.popover(save["label"], help=save["hint"], disabled=not (ready and save["enabled"]), width="stretch"):
         typed = st.text_input("Change to save into", value=change or "", key=f"act_name_{repo}_{change}", placeholder="add-something")
         if st.button("Save", key="act_save", width="stretch"):
@@ -296,8 +308,14 @@ def show_actions(client: ApiClient, repo: str, change: Optional[str], view: dict
     st.session_state[f"chat_accept_all_{repo}"] = view.get("accept_all", False)
     right.toggle("Accept All", key=f"chat_accept_all_{repo}", help=ACCEPT_ALL_HELP, on_change=set_accept_all,
                  args=(client, repo, change), disabled=not (current and view["path"] and not view["missing"]))
+    has_sync = "sync_now" in view
+    st.session_state[f"chat_sync_now_{repo}"] = view.get("sync_now", False)
+    sync.toggle("Sync Now", key=f"chat_sync_now_{repo}", help=SYNC_NOW_HELP, on_change=set_sync_now,
+                args=(client, repo, change), disabled=not (has_sync and view["path"] and not view["missing"]))
     if not current:
         st.caption("Restart `openspec-console serve` to use Accept All.")
+    elif not has_sync:
+        st.caption("Restart `openspec-console serve` to use Sync Now.")
     elif view["accept_all"]:
         st.warning("Accept All is on: commands run without asking, unless they look destructive.")
     elif batch:

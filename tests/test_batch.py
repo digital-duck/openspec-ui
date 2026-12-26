@@ -251,3 +251,62 @@ def test_an_archive_running_elsewhere_refuses_the_archive_queue(make):
     w.waiting()
     r = archive(w, "add-a", "add-x")
     assert r.status_code == 409 and not w.view()["queue"]
+
+
+# --- Sync Now: the archive's sync question answered ahead of time
+
+def full_requests(w):
+    return [c.prompt.split("\n[Console")[0] for c in w.agent.calls]
+
+
+def test_sync_now_is_added_to_each_archive_of_a_batch_and_to_nothing_else(make):
+    w = make([h.say("a")], [h.say("b")], [h.say("c")], changes=())
+    with_complete(w, "add-a", "add-b")
+    assert w.post("sync-now", on=True).json() == {"sync_now": True} and w.view()["sync_now"] is True
+    archive(w, "add-x", "add-a", "add-b")
+    assert states(w.wait(done)) == ["done"] * 3
+    asked = full_requests(w)
+    assert len(asked) == 3 and all("do not ask me whether to sync" in a for a in asked)
+    assert [a.split("\n")[0] for a in asked] == [f"/openspec-archive-change {n} (store `demo`)" for n in ("add-x", "add-a", "add-b")]
+    assert w.view()["accept_all"] is False  # a separate switch
+
+
+def test_without_sync_now_the_archive_request_does_not_mention_syncing(make):
+    w = make([h.say("a")], changes=())
+    with_complete(w, "add-a")
+    assert w.view()["sync_now"] is False
+    archive(w, "add-a")
+    w.wait(done)
+    assert "sync" not in full_requests(w)[0].lower()
+
+
+def test_sync_now_does_not_change_apply_and_does_not_answer_permissions(make):
+    w = make([("ask", "Bash", {"command": "ls"})])
+    w.post("sync-now", on=True)
+    batch(w, "add-a")
+    pending = w.waiting()  # Accept All is off, so the permission request waits
+    assert pending and "sync" not in full_requests(w)[0].lower()
+    w.post("answer", id=pending["id"], decision="deny")
+    w.wait(done)
+
+
+def test_sync_now_stays_on_through_the_queue_and_goes_off_with_a_new_conversation(make):
+    w = make([h.say("a")], [h.say("b")], changes=())
+    with_complete(w, "add-a", "add-b")
+    w.post("sync-now", on=True)
+    archive(w, "add-a", "add-b")
+    w.wait(done)
+    assert w.view()["sync_now"] is True
+    w.post("new")
+    assert w.view()["sync_now"] is False
+
+
+def test_a_single_archive_click_carries_sync_now_too(make):
+    w = make([h.say("a")], changes=())
+    with_complete(w, "add-a")
+    w.post("sync-now", on=True)
+    assert w.post("action", action="archive", change="add-a").status_code in (200, 202)
+    w.wait()
+    assert "do not ask me whether to sync" in full_requests(w)[0]
+    hint = next(a["hint"] for a in w.view(change="add-a")["actions"] if a["id"] == "archive")
+    assert "do not ask me whether to sync" in hint

@@ -49,7 +49,7 @@ def test_unreachable_engine_message_names_the_address():
 
 
 def test_api_url_setting_defaults_from_bind_address():
-    assert Settings().api_url == "http://127.0.0.1:8000"
+    assert Settings().api_url == "http://127.0.0.1:8001"
     assert load_settings({"OPENSPEC_UI_BIND_PORT": "9000"}).api_url == "http://127.0.0.1:9000"
     assert load_settings({"OPENSPEC_UI_API_URL": "http://x:1"}).api_url == "http://x:1"
 

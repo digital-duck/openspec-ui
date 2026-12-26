@@ -15,8 +15,13 @@ FITS = {"explore": "explore", "design": "design", "build": "apply", "archive": "
 _CHANGE_NAME = re.compile(r"[a-z0-9]+([_-]+[a-z0-9]+)*")  # older changes are named `<repo>__<change>`
 
 
-def prompt(action: str, repo: str, root: Path, change: Optional[str], name: Optional[str] = None) -> str:
-    """The text sent for `action`. Raises ValueError when there is nothing for it to act on."""
+SYNC_NOW = ("Sync the specs of this change into the main specs now if they need syncing, and do not ask me whether to sync. "
+            "If they cannot be synced, or are already synced, go on as the skill says.")
+
+
+def prompt(action: str, repo: str, root: Path, change: Optional[str], name: Optional[str] = None, sync_now: bool = False) -> str:
+    """The text sent for `action`. Raises ValueError when there is nothing for it to act on.
+    `sync_now` (Archive only) answers the archive's sync question ahead of time."""
     store, state = f"(store `{repo}`)", change_state(root, change)
     if action == "save":
         target = (name or "").strip()
@@ -38,7 +43,8 @@ def prompt(action: str, repo: str, root: Path, change: Optional[str], name: Opti
     if state != "open":
         raise ValueError("pick a change in the Changes view first")
     command = APPLY_COMMAND if action == "apply" else ARCHIVE_COMMAND
-    return f"{command} {change} {store}"
+    text = f"{command} {change} {store}"
+    return f"{text}\n\n{SYNC_NOW}" if action == "archive" and sync_now else text
 
 
 def change_request(repo: str, root: Path, change: str, document: str, path: str, comment: str) -> str:
@@ -57,7 +63,7 @@ def late_answer(entry: dict[str, Any], answers: dict[str, str]) -> str:
     return f"My answer to what you asked earlier (it is recorded as decision `{entry['id']}`); go on from there:\n\n{lines}"
 
 
-def listed(repo: str, root: Path, change: Optional[str], phase: str, talked: bool) -> list[dict[str, Any]]:
+def listed(repo: str, root: Path, change: Optional[str], phase: str, talked: bool, sync_now: bool = False) -> list[dict[str, Any]]:
     """The buttons in order: [{id, label, enabled, suggested, hint}]. The hint is what will be sent, or why not."""
     found = []
     for action in (*STEPS, "save"):
@@ -65,7 +71,7 @@ def listed(repo: str, root: Path, change: Optional[str], phase: str, talked: boo
             if action == "save":
                 enabled, hint = talked, "Keep this exploration as a change's explore.md" if talked else "Nothing explored yet"
             else:
-                enabled, hint = True, prompt(action, repo, root, change)
+                enabled, hint = True, prompt(action, repo, root, change, sync_now=sync_now)
         except ValueError as e:
             enabled, hint = False, str(e)
         found.append({"id": action, "label": LABELS[action], "enabled": enabled, "suggested": action == FITS[phase], "hint": hint})

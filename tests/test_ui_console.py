@@ -875,3 +875,16 @@ def test_page_texts_name_the_configured_store_tool(tmp_path, base):
     with TestClient(create_app(SqlRepository(db), settings)) as http:
         at = store_page(ApiClient("http://engine.test", http=http), repo="ghost")
     assert "`openspec-store register <folder>`" in all_text(at)
+
+
+def test_the_sync_now_toggle(make):
+    w = make()
+    at = chat_page(w)
+    toggle = at.toggle(key="chat_sync_now_demo")
+    assert toggle.label == "Sync Now" and not toggle.value and "Accept All's" in toggle.help
+    assert at.toggle(key="chat_accept_all_demo").label == "Accept All"
+    toggle.set_value(True).run()
+    assert w.view()["sync_now"] is True and w.view()["accept_all"] is False
+    assert at.toggle(key="chat_sync_now_demo").value
+    at.toggle(key="chat_sync_now_demo").set_value(False).run()
+    assert w.view()["sync_now"] is False

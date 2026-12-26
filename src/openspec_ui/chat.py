@@ -96,6 +96,7 @@ class _Queue:
     task: Optional[asyncio.Task] = None
     folder: Optional[Path] = None  # the code folder it holds between turns; None when each change has its own
     accept_all: bool = False  # the user's yes, carried from one change's conversation to the next
+    sync_now: bool = False  # likewise: the user's answer to an archive's sync question
 
     def holds(self, change: Optional[str]) -> bool:
         """Whether the change is being applied or still to come."""
@@ -121,6 +122,7 @@ class _Live:
     pending: dict[str, _Pending] = field(default_factory=dict)
     allowed: set[str] = field(default_factory=set)
     accept_all: bool = False  # only ever set by the user; off again after a restart or a new conversation
+    sync_now: bool = False  # the same, for the sync question of an Archive
     unsaved: list[ChatEvent] = field(default_factory=list)
     warning: Optional[str] = None
 
@@ -313,10 +315,10 @@ class ChatService:
         phase_now = self._phase(repo, live, store, change)
         tree = self._tree(store, slot) if slot else None
         return {
-            "actions": actions.listed(repo, Path(store["store"]), change, phase_now, bool(live.session)),
+            "actions": actions.listed(repo, Path(store["store"]), change, phase_now, bool(live.session), live.sync_now),
             "repo": repo, "path": store["path"], "missing": store["missing"],
             "running": live.running or bool(self._queued(repo, slot)), "queue": queue_view(queue),
-            "warning": live.warning, "change": change, "phase": phase_now, "accept_all": live.accept_all,
+            "warning": live.warning, "change": change, "phase": phase_now, "accept_all": live.accept_all, "sync_now": live.sync_now,
             "session": str(live.session.id) if live.session else None,
             "last_seq": live.seq if live.session else -1,
             "pending": [p.item for p in live.pending.values()], "decisions": self._decisions_summary(Path(store["store"])),
@@ -335,9 +337,10 @@ class ChatService:
 
     async def act(self, repo: str, action: str, change: Optional[str] = None, name: Optional[str] = None) -> dict[str, Any]:
         """A workflow button: send what it stands for."""
-        store = await asyncio.to_thread(self.roadmaps.store, repo)
+        store = await self._store(repo)
+        sync_now = self._live(repo, self._slot(repo, store, change)).sync_now
         try:
-            message = actions.prompt(action, repo, Path(store["store"]), change, name)
+            message = actions.prompt(action, repo, Path(store["store"]), change, name, sync_now)
         except ValueError as e:
             raise ChatError(str(e)) from None
         return await self.send(repo, message, change)
@@ -432,7 +435,8 @@ class ChatService:
         items += [{"change": n, "state": "skipped", "excluded": True,
                    "reason": f"{BATCH_WORDS.get(states[n], states[n])}, not {word}"} for n in names if states[n] != kind]
         self._queues[repo] = queue = _Queue(items, action=action, folder=folder,
-                                            accept_all=self._live(repo, self._slot(repo, store, change)).accept_all)
+                                            accept_all=self._live(repo, self._slot(repo, store, change)).accept_all,
+                                            sync_now=self._live(repo, self._slot(repo, store, change)).sync_now)
         queue.task = asyncio.create_task(self._run_queue(repo, queue, store))
         return {"started": True, "queue": queue_view(queue)}
 
@@ -462,16 +466,16 @@ class ChatService:
                 item["state"] = "running"
                 live = self._live(repo, self._slot(repo, store, item["change"]))
                 try:
-                    message = actions.prompt(queue.action, repo, root, item["change"])
+                    message = actions.prompt(queue.action, repo, root, item["change"], sync_now=queue.sync_now)
                     self._close(repo, live, queued=True)
                     if live.change:
-                        live.accept_all = queue.accept_all
+                        live.accept_all, live.sync_now = queue.accept_all, queue.sync_now
                     await self.send(repo, message, item["change"], _queued=True)
                 except ChatError as e:
                     item["state"], queue.reason = "failed", str(e)
                     break
                 status = await live.task
-                queue.accept_all = live.accept_all  # the user may have changed it meanwhile
+                queue.accept_all, queue.sync_now = live.accept_all, live.sync_now  # the user may have changed them meanwhile
                 item["state"] = {"done": "done", "stopped": "stopped"}.get(status, "failed")
                 if item["state"] != "done":
                     queue.reason = f"{item['change']}: the turn {'was stopped' if status == 'stopped' else 'failed'}"
@@ -719,6 +723,13 @@ class ChatService:
                     live.pending.pop(ask_id, None)
         return {"accept_all": on}
 
+    async def sync_now(self, repo: str, on: bool, change: Optional[str] = None) -> dict[str, Any]:
+        """Answer the sync question of an Archive in this conversation (and the rest of a queue) with "sync now", unasked.
+        Permission requests and every other question still wait."""
+        store = await self._store(repo)
+        self._live(repo, self._slot(repo, store, change)).sync_now = on
+        return {"sync_now": on}
+
     def _release(self, repo: str, live: _Live, why: str) -> None:
         """Deny whatever is still waiting."""
         for pending in list(live.pending.values()):
@@ -774,7 +785,7 @@ class ChatService:
         live.session, live.seq, live.warning = None, -1, None
         live.allowed.clear()
         if not queued:  # a queue goes through several conversations on the user's one yes
-            live.accept_all = False
+            live.accept_all = live.sync_now = False
 
     # --- removing a worktree
 

@@ -10,7 +10,7 @@ from openspec_ui.ui.errors import ApiError  # noqa: F401 - the pages import it f
 
 
 class ApiClient:
-    def __init__(self, base_url: str = "http://127.0.0.1:8000", http: Optional[httpx.Client] = None) -> None:
+    def __init__(self, base_url: str = "http://127.0.0.1:8001", http: Optional[httpx.Client] = None) -> None:
         self.base_url = base_url.rstrip("/")
         # `http` may be any httpx-compatible client (tests pass FastAPI's TestClient).
         self._http = http or httpx.Client(base_url=self.base_url, timeout=15.0)
@@ -64,6 +64,9 @@ class ApiClient:
 
     def chat_send(self, repo: str, message: str, change: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/send", json={"repo": repo, "message": message, "change": change})
+
+    def chat_sync_now(self, repo: str, on: bool, change: Optional[str] = None) -> dict:
+        return self._call("POST", "/chat/sync-now", json={"repo": repo, "on": on, "change": change})
 
     def chat_accept_all(self, repo: str, on: bool, change: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/accept-all", json={"repo": repo, "on": on, "change": change})

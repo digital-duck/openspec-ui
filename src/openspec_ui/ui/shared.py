@@ -40,7 +40,7 @@ def get_client() -> ApiClient:
 
     kept = st.session_state.get("_client")
     if kept is None:
-        st.session_state["_client"] = Current(os.environ.get("OPENSPEC_UI_API_URL", "http://127.0.0.1:8000"))
+        st.session_state["_client"] = Current(os.environ.get("OPENSPEC_UI_API_URL", "http://127.0.0.1:8001"))
     elif not isinstance(kept, Current):  # a subclass of the loaded class is fine
         st.session_state["_client"] = Current(kept.base_url, http=kept._http)
     return st.session_state["_client"]

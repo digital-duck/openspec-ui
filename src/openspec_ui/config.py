@@ -40,9 +40,9 @@ class Settings:
     store_dirs: tuple[Path, ...] = ()
     # v1 is single-user and local: bind to loopback only.
     bind_host: str = "127.0.0.1"
-    bind_port: int = 8000
+    bind_port: int = 8001
     # Where UI clients reach the engine API (the Streamlit console uses this).
-    api_url: str = "http://127.0.0.1:8000"
+    api_url: str = "http://127.0.0.1:8001"
     # The user's choices made on the Settings page (YAML, outside git, hand-editable).
     settings_file: Path = Path("~/openspec/openspec-ui.settings.yaml")
     # How many agent turns may run at once across all repos.

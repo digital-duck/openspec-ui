@@ -61,14 +61,15 @@ Environment variables, all optional, in the shell that runs the engine:
 | `OPENSPEC_UI_MAX_TURNS` | `3` | Most agent turns at once, 1 or more |
 | `OPENSPEC_UI_WORKTREE_DIR` | `~/openspec/worktree` | Where repos registered by URL are cloned |
 | `OPENSPEC_UI_SETTINGS_FILE` | `~/openspec/openspec-ui.settings.yaml` | Where the Settings page keeps your choices |
-| `OPENSPEC_UI_BIND_HOST`, `OPENSPEC_UI_BIND_PORT`, `OPENSPEC_UI_API_URL` | `127.0.0.1`, `8000`, from host and port | Where the engine listens and the page finds it |
+| `OPENSPEC_UI_BIND_HOST`, `OPENSPEC_UI_BIND_PORT`, `OPENSPEC_UI_API_URL` | `127.0.0.1`, `8001`, from host and port | Where the engine listens and the page finds it |
 | `OPENSPEC_UI_USER_ID`, `OPENSPEC_UI_WORKSPACE_ID` | `local`, `default` | Stored on every record |
 
 ## Good to know
 
 - The agent works **in your checkout**, using your Claude Code settings, subscription sign-in and `CLAUDE.md`. Git is your undo.
-- Anything your settings do not allow waits for you: **Allow once**, **Allow session** or **Deny**. **Accept All** answers yes to permission requests but still stops at calls that look destructive (it reads the command's text, so it can miss things).
+- Anything your settings do not allow waits for you: **Allow once**, **Allow session** or **Deny**. **Accept All** answers yes to permission requests but still stops at calls that look destructive (it reads the command's text, so it can miss things). **Sync Now**, beside it, answers one question ahead of time: Archive syncs the change's specs without asking, for a ticked batch too. Turn on both for a hands-off archive.
 - The database holds your messages, the agent's replies and the commands and files it used. Keep it private and out of git. Hidden reasoning and command output are not recorded.
+- Two tabs, or two instances on different ports, can share one database; they show the same conversations. The database runs in SQLite WAL mode, so `-wal` and `-shm` files sit beside it while it is open: keep the folder on a local disk, and stop the Console before copying the database.
 - The Console has no git buttons; commit and push yourself, or ask the agent.
 
 ## Tests

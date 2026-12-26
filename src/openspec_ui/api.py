@@ -185,6 +185,10 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     async def chat_view(repo: str, change: Optional[str] = None, after: int = Query(-1)):
         return await chat.view(repo, change, after)
 
+    @app.post("/chat/sync-now")
+    async def chat_sync_now(body: AcceptAllIn):
+        return await chat.sync_now(body.repo, body.on, body.change)
+
     @app.post("/chat/accept-all")
     async def chat_accept_all(body: AcceptAllIn):
         return await chat.accept_all(body.repo, body.on, body.change)
